@@ -1,0 +1,75 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "name": "Abids Police Station", "phone": "100" },
+      "geometry": { "type": "Point", "coordinates": [78.4737, 17.3858] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Nampally Police Station", "phone": "100" },
+      "geometry": { "type": "Point", "coordinates": [78.4706, 17.3812] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Malakpet Police Station", "phone": "100" },
+      "geometry": { "type": "Point", "coordinates": [78.5021, 17.3731] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Uppal Police Station", "phone": "100" },
+      "geometry": { "type": "Point", "coordinates": [78.5602, 17.4018] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "LB Nagar Police Station", "phone": "100" },
+      "geometry": { "type": "Point", "coordinates": [78.5528, 17.3473] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Secunderabad Police Station", "phone": "100" },
+      "geometry": { "type": "Point", "coordinates": [78.4983, 17.4399] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Begumpet Police Station", "phone": "100" },
+      "geometry": { "type": "Point", "coordinates": [78.4682, 17.4432] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Banjara Hills Police Station", "phone": "100" },
+      "geometry": { "type": "Point", "coordinates": [78.4386, 17.4149] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Jubilee Hills Police Station", "phone": "100" },
+      "geometry": { "type": "Point", "coordinates": [78.4081, 17.4304] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Madhapur Police Station", "phone": "100" },
+      "geometry": { "type": "Point", "coordinates": [78.3915, 17.4486] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Gachibowli Police Station", "phone": "100" },
+      "geometry": { "type": "Point", "coordinates": [78.3489, 17.4401] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Kukatpally Police Station", "phone": "100" },
+      "geometry": { "type": "Point", "coordinates": [78.3996, 17.4849] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Miyapur Police Station", "phone": "100" },
+      "geometry": { "type": "Point", "coordinates": [78.3553, 17.4948] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Charminar Police Station", "phone": "100" },
+      "geometry": { "type": "Point", "coordinates": [78.4747, 17.3616] }
+    }
+  ]
+}

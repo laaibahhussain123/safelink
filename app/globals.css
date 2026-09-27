@@ -1,0 +1,50 @@
+@import "../node_modules/tailwindcss/index.css";
+
+:root {
+  --background: #f7f3ea;
+  --foreground: #101018;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--background);
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+button,
+select {
+  font: inherit;
+}
+
+.leaflet-container {
+  background: #ebe4d6;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+.leaflet-control-zoom a {
+  color: #101018;
+  font-weight: 900;
+}
+
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  border: 2px solid #101018;
+  border-radius: 8px;
+  box-shadow: 4px 4px 0 #101018;
+}

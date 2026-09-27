@@ -1,0 +1,42 @@
+[
+  {
+    "name": "Apollo Jubilee Hills Ambulance",
+    "hospital": "Apollo Hospitals Jubilee Hills",
+    "phone": "108",
+    "latitude": 17.4156,
+    "longitude": 78.4128,
+    "available": true
+  },
+  {
+    "name": "KIMS Secunderabad Ambulance",
+    "hospital": "KIMS Hospitals Secunderabad",
+    "phone": "108",
+    "latitude": 17.4397,
+    "longitude": 78.4983,
+    "available": true
+  },
+  {
+    "name": "Yashoda Secunderabad Ambulance",
+    "hospital": "Yashoda Hospitals Secunderabad",
+    "phone": "108",
+    "latitude": 17.4392,
+    "longitude": 78.5006,
+    "available": true
+  },
+  {
+    "name": "Care Banjara Hills Ambulance",
+    "hospital": "Care Hospitals Banjara Hills",
+    "phone": "108",
+    "latitude": 17.4126,
+    "longitude": 78.4505,
+    "available": true
+  },
+  {
+    "name": "Government 108 Ambulance",
+    "hospital": "Telangana 108 Emergency Service",
+    "phone": "108",
+    "latitude": 17.385,
+    "longitude": 78.4867,
+    "available": true
+  }
+]

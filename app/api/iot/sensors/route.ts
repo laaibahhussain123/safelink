@@ -1,0 +1,233 @@
+import { NextResponse } from "next/server";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { getServerSupabase } from "@/app/lib/supabaseServer";
+import { coordinateToCell } from "@/app/lib/geo";
+
+/**
+ * Home sensor kit (one ESP32): DHT22, flame, SW-420 vibration, PIR motion, water.
+ * Gas/smoke still goes to /api/iot/smoke (unchanged).
+ *
+ * POST body (all fields optional except nodeId):
+ *   { nodeId, temperature, humidity, flame, vibration, motion, water, waterValue }
+ *
+ * Alerts (one active incident per node per kind, until resolved on the control desk):
+ *   flame      -> incident_type "fire",      title "IOT Flame Alert"
+ *   vibration  -> incident_type "intrusion", title "IOT Break-in Alert" + camera photo
+ *   motion     -> shown live only (PIR is too noisy to raise incidents on its own)
+ *   water      -> shown live only (schema allows fire / gas / intrusion only)
+ */
+
+type HomeReading = {
+  nodeId: string;
+  temperature: number | null;
+  humidity: number | null;
+  flame: boolean;
+  vibration: boolean;
+  motion: boolean;
+  water: boolean;
+  waterValue: number | null;
+  updatedAt: string;
+  lastAlert?: { kind: string; incidentId: string; at: string } | null;
+  snapshotAt?: string | null;
+};
+
+const ALERTS = {
+  flame: { title: "IOT Flame Alert", type: "fire", severity: 2 },
+  vibration: { title: "IOT Break-in Alert", type: "intrusion", severity: 2 },
+} as const;
+type AlertKind = keyof typeof ALERTS;
+
+const dataDir = path.join(process.cwd(), "data");
+const readingsPath = path.join(dataDir, "iot-home-sensors.json");
+const settingsPath = path.join(dataDir, "iot-settings.json");
+const snapshotDir = path.join(dataDir, "snapshots");
+
+const latest = new Map<string, HomeReading>();
+const lastSmsAt = new Map<string, number>();
+const SMS_COOLDOWN_MS = 10 * 60 * 1000;
+
+async function loadSaved() {
+  if (latest.size) return;
+  try {
+    const saved = JSON.parse(await readFile(readingsPath, "utf8")) as Record<string, HomeReading>;
+    for (const [id, r] of Object.entries(saved)) latest.set(id, r);
+  } catch {
+    // nothing saved yet
+  }
+}
+
+async function save() {
+  await mkdir(dataDir, { recursive: true });
+  await writeFile(readingsPath, JSON.stringify(Object.fromEntries(latest), null, 2));
+}
+
+async function sensorAlertsEnabled() {
+  try {
+    return JSON.parse(await readFile(settingsPath, "utf8")).sensorAlerts !== false;
+  } catch {
+    return true;
+  }
+}
+
+const num = (v: unknown) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+const bool = (v: unknown) => v === true || v === 1 || v === "1" || v === "true";
+
+/** Grabs one JPEG from the ESP32-CAM and keeps it as data/snapshots/<incidentId>.jpg + latest.jpg */
+async function grabSnapshot(name: string) {
+  const base = process.env.CAMERA_URL?.trim().replace(/\/$/, "");
+  if (!base) return false;
+  try {
+    const res = await fetch(`${base}/capture`, { signal: AbortSignal.timeout(4000), cache: "no-store" });
+    if (!res.ok) return false;
+    const jpg = Buffer.from(await res.arrayBuffer());
+    await mkdir(snapshotDir, { recursive: true });
+    await writeFile(path.join(snapshotDir, `${name}.jpg`), jpg);
+    await writeFile(path.join(snapshotDir, "latest.jpg"), jpg);
+    return true;
+  } catch (error) {
+    console.warn("Camera snapshot failed:", error instanceof Error ? error.message : error);
+    return false;
+  }
+}
+
+async function sendSms(body: string) {
+  const sid = process.env.TWILIO_ACCOUNT_SID;
+  const token = process.env.TWILIO_AUTH_TOKEN;
+  const from = process.env.TWILIO_FROM_NUMBER;
+  const to = process.env.TWILIO_ALERT_TO_NUMBER;
+  if (!sid || !token || !from || !to) return false;
+  const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
+    method: "POST",
+    headers: {
+      Authorization: `Basic ${Buffer.from(`${sid}:${token}`).toString("base64")}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams({ To: to, From: from, Body: body }).toString(),
+  });
+  if (!res.ok) console.error("IoT SMS failed:", res.status, await res.text().catch(() => ""));
+  return res.ok;
+}
+
+async function raiseAlert(nodeId: string, kind: AlertKind, reading: HomeReading) {
+  const cfg = ALERTS[kind];
+  const supabase = getServerSupabase();
+
+  const { data: open } = await supabase
+    .from("incidents")
+    .select("incident_id")
+    .eq("origin_node_id", nodeId)
+    .eq("status", "active")
+    .ilike("title", `${cfg.title}%`)
+    .limit(1)
+    .maybeSingle();
+  if (open) return null; // already alerting for this node
+
+  const { data: household } = await supabase
+    .from("households")
+    .select("node_id,node_number,latitude,longitude")
+    .eq("node_id", nodeId)
+    .maybeSingle();
+  if (!household) return null;
+
+  const description =
+    kind === "flame"
+      ? `ESP32 flame sensor detected fire.${reading.temperature != null ? ` Room temperature ${reading.temperature.toFixed(1)} °C.` : ""}`
+      : "ESP32 vibration sensor detected a forced-entry impact. Camera photo captured.";
+
+  const { data: incident, error } = await supabase
+    .from("incidents")
+    .insert({
+      origin_node_id: nodeId,
+      title: cfg.title,
+      description,
+      incident_type: cfg.type,
+      severity: cfg.severity,
+      status: "active",
+      started_at: new Date().toISOString(),
+    })
+    .select()
+    .single();
+  if (error || !incident) {
+    console.error("IoT home incident insert failed:", error);
+    return null;
+  }
+
+  if (cfg.type === "fire") {
+    const { cellX, cellY } = coordinateToCell(household.latitude, household.longitude);
+    await supabase.from("burning_cells").insert({
+      incident_id: incident.incident_id,
+      cell_x: cellX,
+      cell_y: cellY,
+      risk_level: 70,
+      decay_factor: 0.62,
+    });
+  }
+  await supabase.from("alerts").insert({ incident_id: incident.incident_id, node_id: nodeId, confirmed: true });
+
+  const snapped = await grabSnapshot(incident.incident_id);
+  const key = `${nodeId}:${kind}`;
+  if (Date.now() - (lastSmsAt.get(key) ?? 0) >= SMS_COOLDOWN_MS) {
+    lastSmsAt.set(key, Date.now());
+    const label = household.node_number ? `Node ${household.node_number}` : `Node ${nodeId.slice(0, 8)}`;
+    await sendSms(`SafeLink ${cfg.title.replace("IOT ", "").toUpperCase()} at ${label}. Check the area immediately.`);
+  }
+
+  return { kind, incidentId: incident.incident_id as string, at: new Date().toISOString(), snapped };
+}
+
+export async function POST(req: Request) {
+  try {
+    const body = await req.json();
+    const nodeId = String(body.nodeId ?? "").trim();
+    if (!nodeId) return NextResponse.json({ error: "nodeId is required" }, { status: 400 });
+
+    await loadSaved();
+    const prev = latest.get(nodeId);
+    const reading: HomeReading = {
+      nodeId,
+      temperature: num(body.temperature),
+      humidity: num(body.humidity),
+      flame: bool(body.flame),
+      vibration: bool(body.vibration),
+      motion: bool(body.motion),
+      water: bool(body.water),
+      waterValue: num(body.waterValue),
+      updatedAt: new Date().toISOString(),
+      lastAlert: prev?.lastAlert ?? null,
+      snapshotAt: prev?.snapshotAt ?? null,
+    };
+
+    const created: string[] = [];
+    if (await sensorAlertsEnabled()) {
+      for (const kind of Object.keys(ALERTS) as AlertKind[]) {
+        if (!reading[kind]) continue;
+        const result = await raiseAlert(nodeId, kind, reading);
+        if (result) {
+          reading.lastAlert = { kind: result.kind, incidentId: result.incidentId, at: result.at };
+          if (result.snapped) reading.snapshotAt = result.at;
+          created.push(kind);
+        }
+      }
+    }
+
+    latest.set(nodeId, reading);
+    await save();
+    return NextResponse.json({ ok: true, created });
+  } catch (error) {
+    console.error("IOT SENSORS ERROR:", error);
+    return NextResponse.json({ error: "Server error" }, { status: 500 });
+  }
+}
+
+/** GET /api/iot/sensors[?nodeId=] -> latest home-sensor reading (most recent node by default). */
+export async function GET(req: Request) {
+  await loadSaved();
+  const nodeId = new URL(req.url).searchParams.get("nodeId")?.trim();
+  const reading = nodeId
+    ? latest.get(nodeId)
+    : [...latest.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+  if (!reading) return NextResponse.json({ status: "waiting-for-esp32-reading" });
+  const ageSeconds = Math.round((Date.now() - new Date(reading.updatedAt).getTime()) / 1000);
+  return NextResponse.json({ ...reading, ageSeconds, sensorOnline: ageSeconds <= 15 });
+}

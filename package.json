@@ -7,13 +7,14 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "check:db": "node scripts/check-db.mjs"
+    "check:db": "node scripts/check-db.mjs",
+    "import:hyd": "node scripts/import-hyd-buildings.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.97.0",
     "framer-motion": "^12.34.3",
     "leaflet": "^1.9.4",
-    "next": "16.1.6",
+    "next": "^16.5.1",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-leaflet": "^5.0.0"

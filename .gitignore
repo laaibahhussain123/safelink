@@ -57,3 +57,6 @@ data/iot-settings.json
 data/*.csv
 .vscode/
 Thumbs.db
+data/iot-home-sensors.json
+data/snapshots/
+data/osm/

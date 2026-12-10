@@ -1,0 +1,155 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+type HomeReading = {
+  nodeId?: string;
+  temperature?: number | null;
+  humidity?: number | null;
+  flame?: boolean;
+  vibration?: boolean;
+  motion?: boolean;
+  water?: boolean;
+  waterValue?: number | null;
+  updatedAt?: string;
+  lastAlert?: { kind: string; incidentId: string; at: string } | null;
+  snapshotAt?: string | null;
+  sensorOnline?: boolean;
+  ageSeconds?: number;
+  status?: string;
+};
+
+const CAMERA_URL = process.env.NEXT_PUBLIC_CAMERA_URL?.trim().replace(/\/$/, "") ?? "";
+
+function Tile({ label, value, danger }: { label: string; value: string; danger?: boolean }) {
+  return (
+    <div
+      className={`min-w-0 rounded-[8px] border-2 p-4 ${
+        danger ? "border-[#dc474f] bg-[#dc474f] text-white" : "border-[#cfc5b2] bg-[#f7f3ea] text-[#101018]"
+      }`}
+    >
+      <p className={`truncate text-xs font-black uppercase tracking-[0.2em] ${danger ? "text-white" : "text-[#817765]"}`}>{label}</p>
+      <p className="mt-2 break-words text-[clamp(1.1rem,2vw,1.75rem)] font-black leading-tight">{value}</p>
+    </div>
+  );
+}
+
+/** Live DHT22 / flame / vibration / motion / water tiles + ESP32-CAM video and last alert photo. */
+export default function HomeSensorsPanel({ nodeId }: { nodeId?: string }) {
+  const [r, setR] = useState<HomeReading | null>(null);
+  const [camError, setCamError] = useState(false);
+  // "stream" = direct MJPEG from the camera; "snap" = photos through the server every second (fallback).
+  const [camMode, setCamMode] = useState<"stream" | "snap">("stream");
+  const [camLoaded, setCamLoaded] = useState(false);
+  const [snapTick, setSnapTick] = useState(0);
+
+  useEffect(() => {
+    if (!CAMERA_URL || camMode !== "stream" || camLoaded) return;
+    const t = window.setTimeout(() => setCamMode("snap"), 6000);
+    return () => window.clearTimeout(t);
+  }, [camMode, camLoaded]);
+
+  useEffect(() => {
+    if (camMode !== "snap") return;
+    const t = window.setInterval(() => setSnapTick((n) => n + 1), 1000);
+    return () => window.clearInterval(t);
+  }, [camMode]);
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const res = await fetch(`/api/iot/sensors${nodeId ? `?nodeId=${encodeURIComponent(nodeId)}` : ""}`, {
+          cache: "no-store",
+        });
+        if (res.ok) setR(await res.json());
+      } catch {
+        // keep last reading
+      }
+    };
+    load();
+    const t = window.setInterval(load, 2000);
+    return () => window.clearInterval(t);
+  }, [nodeId]);
+
+  const yn = (v?: boolean, yes = "Detected") => (v ? yes : "Clear");
+  const temp = r?.temperature != null ? `${r.temperature.toFixed(1)}°C` : "--";
+  const hum = r?.humidity != null ? `${Math.round(r.humidity)}%` : "--";
+
+  return (
+    <section className="rounded-[8px] border-2 border-[#101018] bg-white p-5 shadow-[8px_8px_0_#101018]">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs font-black uppercase tracking-[0.28em] text-[#817765]">Home sensors + camera</p>
+        <span className={`text-xs font-black uppercase tracking-[0.16em] ${r?.sensorOnline ? "text-[#33786f]" : "text-[#b7333a]"}`}>
+          {r?.sensorOnline ? "● online" : r?.ageSeconds != null ? `● offline (${r.ageSeconds}s ago)` : "● waiting for sensor"}
+        </span>
+      </div>
+
+      <div className="mt-4 grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <Tile label="Temperature" value={temp} danger={(r?.temperature ?? 0) >= 50} />
+        <Tile label="Humidity" value={hum} />
+        <Tile label="Flame" value={yn(r?.flame)} danger={r?.flame} />
+        <Tile label="Vibration" value={yn(r?.vibration)} danger={r?.vibration} />
+        <Tile label="Motion" value={yn(r?.motion)} />
+        <Tile label="Water" value={yn(r?.water, "Leak")} danger={r?.water} />
+      </div>
+
+      <div className="mt-5 grid gap-4 lg:grid-cols-2">
+        <div>
+          <p className="mb-2 text-xs font-black uppercase tracking-[0.2em] text-[#817765]">Live camera</p>
+          {CAMERA_URL && !camError ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={camMode === "stream" ? `${CAMERA_URL}:81/stream` : `/api/iot/camera?live=1&t=${snapTick}`}
+              alt="ESP32-CAM live video"
+              onLoad={() => setCamLoaded(true)}
+              onError={() => (camMode === "stream" ? setCamMode("snap") : setCamError(true))}
+              className="aspect-[4/3] w-full rounded-[8px] border-2 border-[#101018] bg-[#101018] object-cover"
+            />
+          ) : (
+            <div className="grid aspect-[4/3] place-items-center rounded-[8px] border-2 border-dashed border-[#cfc5b2] p-4 text-center text-sm font-bold text-[#766f64]">
+              {CAMERA_URL
+                ? "Camera not reachable. Same hotspot? Camera powered?"
+                : "Set NEXT_PUBLIC_CAMERA_URL in .env.local to show live video."}
+              {camError && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCamError(false);
+                    setCamLoaded(false);
+                    setCamMode("stream");
+                  }}
+                  className="mt-2 underline"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div>
+          <p className="mb-2 text-xs font-black uppercase tracking-[0.2em] text-[#817765]">
+            Last alert photo {r?.snapshotAt ? `· ${new Date(r.snapshotAt).toLocaleString()}` : ""}
+          </p>
+          {r?.snapshotAt ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={`/api/iot/camera?t=${encodeURIComponent(r.snapshotAt)}`}
+              alt="Photo taken when the alert fired"
+              className="aspect-[4/3] w-full rounded-[8px] border-2 border-[#dc474f] object-cover"
+            />
+          ) : (
+            <div className="grid aspect-[4/3] place-items-center rounded-[8px] border-2 border-dashed border-[#cfc5b2] p-4 text-center text-sm font-bold text-[#766f64]">
+              No alert photo yet. A break-in (vibration) or flame alert takes one automatically.
+            </div>
+          )}
+          {r?.lastAlert && (
+            <p className="mt-2 text-xs font-bold text-[#766f64]">
+              Last alert: {r.lastAlert.kind} · incident {r.lastAlert.incidentId.slice(0, 8)}
+            </p>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

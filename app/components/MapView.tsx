@@ -67,7 +67,7 @@ const FACILITY_COLOR: Record<EmergencyFacility["kind"], string> = {
   ambulance: "#54a399",
   hospital: "#16a34a",
   police_station: "#2563eb",
-  fire_station: "#dc2626",
+  fire_station: "#f97316",
 };
 
 const FACILITY_LABEL: Record<EmergencyFacility["kind"], string> = {

@@ -570,7 +570,7 @@ export default function ResidentDashboardPage() {
                   <span className="rounded-full bg-[#54a399] px-3 py-2 text-white">
                     Ambulance
                   </span>
-                  <span className="rounded-full bg-[#dc2626] px-3 py-2 text-white">
+                  <span className="rounded-full bg-[#f97316] px-3 py-2 text-white">
                     Fire Station
                   </span>
                   <span className="rounded-full bg-[#2563eb] px-3 py-2 text-white">

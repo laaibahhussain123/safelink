@@ -3,6 +3,7 @@ create extension if not exists "pgcrypto";
 create table if not exists public.households (
   node_id uuid primary key default gen_random_uuid(),
   node_number integer unique,
+  osm_id text unique,
   latitude double precision not null,
   longitude double precision not null,
   created_at timestamptz not null default now()

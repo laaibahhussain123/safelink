@@ -146,6 +146,17 @@ export default function Home() {
     setNodeListError("");
     if (Array.isArray(data)) {
       setNodeOptions(data);
+      // Typing a node number (or a unique ID) selects that node straight away.
+      if (searchValue) {
+        const typedNumber = Number(searchValue);
+        const match =
+          data.find((node: Household) => Number.isFinite(typedNumber) && node.node_number === typedNumber) ??
+          (data.length === 1 ? data[0] : null);
+        if (match) {
+          setSelectedNode(match.node_id);
+          setSelectedHousehold(match);
+        }
+      }
     }
   }, [nodeOffset, nodeSearch]);
 
@@ -656,8 +667,8 @@ export default function Home() {
                 <span className="rounded-full bg-[#2563eb] px-3 py-2 text-white">
                   Police
                 </span>
-                <span className="rounded-full bg-[#dc2626] px-3 py-2 text-white">
-                  Fire
+                <span className="rounded-full bg-[#f97316] px-3 py-2 text-white">
+                  Fire station
                 </span>
                 <span className="rounded-full bg-[#54a399] px-3 py-2 text-white">
                   Safe

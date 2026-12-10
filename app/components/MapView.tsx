@@ -17,6 +17,7 @@ import "leaflet/dist/leaflet.css";
 import { cellToBounds } from "../lib/geo";
 import type { EmergencyFacility, EmergencyResponse } from "../lib/emergencyTypes";
 import type { AffectedHousehold, SimulationState } from "../lib/simulationState";
+import ResponseVehicles, { type VehicleRoute } from "./ResponseVehicles";
 
 type Household = {
   node_id: string;
@@ -252,6 +253,18 @@ export default function MapView({
 
   const routes = facilities.filter(({ facility }) => facility.showRoute && facility.route);
 
+  const vehicleRoutes: VehicleRoute[] = routes
+    .filter(({ facility }) => !facility.route!.approximate)
+    .map(({ response, facility }) => ({
+      key: `${response.incident_id}-${facility.kind}-${facility.id}`,
+      kind: facility.kind,
+      name: facility.name,
+      positions: facility.route!.positions,
+      distanceMeters: facility.route!.distanceMeters,
+      durationSeconds: facility.route!.durationSeconds,
+      fromIncident: facility.routeFrom === "origin",
+    }));
+
   // Re-fit only when the set of incidents with routes changes (not when a route redraws).
   const fitKey = Array.from(new Set(routes.map(({ response }) => response.incident_id))).join("|");
   const fitPositions = useMemo(
@@ -421,6 +434,8 @@ export default function MapView({
           </Polyline>
         ))}
       </Pane>
+
+      <ResponseVehicles routes={vehicleRoutes} />
 
       {facilities.map(({ response, facility }) => (
         <CircleMarker

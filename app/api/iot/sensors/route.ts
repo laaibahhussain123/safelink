@@ -27,6 +27,8 @@ type HomeReading = {
   motion: boolean;
   water: boolean;
   waterValue: number | null;
+  /** SG-90 gas shut-off valve: true once the ESP32 has turned the regulator off. */
+  valveClosed: boolean;
   updatedAt: string;
   lastAlert?: { kind: string; incidentId: string; at: string } | null;
   snapshotAt?: string | null;
@@ -44,6 +46,8 @@ const settingsPath = path.join(dataDir, "iot-settings.json");
 const snapshotDir = path.join(dataDir, "snapshots");
 
 const latest = new Map<string, HomeReading>();
+/** Operator pressed "Reopen gas valve": delivered to the ESP32 in its next POST response. */
+const valveResetRequests = new Set<string>();
 const lastSmsAt = new Map<string, number>();
 const SMS_COOLDOWN_MS = 10 * 60 * 1000;
 
@@ -193,6 +197,7 @@ export async function POST(req: Request) {
       motion: bool(body.motion),
       water: bool(body.water),
       waterValue: num(body.waterValue),
+      valveClosed: bool(body.valveClosed),
       updatedAt: new Date().toISOString(),
       lastAlert: prev?.lastAlert ?? null,
       snapshotAt: prev?.snapshotAt ?? null,
@@ -213,7 +218,8 @@ export async function POST(req: Request) {
 
     latest.set(nodeId, reading);
     await save();
-    return NextResponse.json({ ok: true, created });
+    const resetValve = valveResetRequests.delete(nodeId);
+    return NextResponse.json({ ok: true, created, resetValve });
   } catch (error) {
     console.error("IOT SENSORS ERROR:", error);
     return NextResponse.json({ error: "Server error" }, { status: 500 });
@@ -230,4 +236,15 @@ export async function GET(req: Request) {
   if (!reading) return NextResponse.json({ status: "waiting-for-esp32-reading" });
   const ageSeconds = Math.round((Date.now() - new Date(reading.updatedAt).getTime()) / 1000);
   return NextResponse.json({ ...reading, ageSeconds, sensorOnline: ageSeconds <= 15 });
+}
+
+/** PUT /api/iot/sensors  { nodeId, action: "reset-valve" } -> ESP32 reopens the gas valve on its next report. */
+export async function PUT(req: Request) {
+  const body = await req.json().catch(() => ({}));
+  const nodeId = String(body.nodeId ?? "").trim();
+  if (!nodeId || body.action !== "reset-valve") {
+    return NextResponse.json({ error: "nodeId and action: reset-valve required" }, { status: 400 });
+  }
+  valveResetRequests.add(nodeId);
+  return NextResponse.json({ ok: true, queued: true });
 }

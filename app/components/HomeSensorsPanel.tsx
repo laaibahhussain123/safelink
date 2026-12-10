@@ -11,6 +11,7 @@ type HomeReading = {
   motion?: boolean;
   water?: boolean;
   waterValue?: number | null;
+  valveClosed?: boolean;
   updatedAt?: string;
   lastAlert?: { kind: string; incidentId: string; at: string } | null;
   snapshotAt?: string | null;
@@ -71,6 +72,18 @@ export default function HomeSensorsPanel({ nodeId }: { nodeId?: string }) {
     return () => window.clearInterval(t);
   }, [nodeId]);
 
+  const [valveBusy, setValveBusy] = useState(false);
+  const reopenValve = async () => {
+    if (!r?.nodeId) return;
+    setValveBusy(true);
+    await fetch("/api/iot/sensors", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nodeId: r.nodeId, action: "reset-valve" }),
+    }).catch(() => null);
+    window.setTimeout(() => setValveBusy(false), 6000);
+  };
+
   const yn = (v?: boolean, yes = "Detected") => (v ? yes : "Clear");
   const temp = r?.temperature != null ? `${r.temperature.toFixed(1)}°C` : "--";
   const hum = r?.humidity != null ? `${Math.round(r.humidity)}%` : "--";
@@ -82,6 +95,31 @@ export default function HomeSensorsPanel({ nodeId }: { nodeId?: string }) {
         <span className={`text-xs font-black uppercase tracking-[0.16em] ${r?.sensorOnline ? "text-[#33786f]" : "text-[#b7333a]"}`}>
           {r?.sensorOnline ? "● online" : r?.ageSeconds != null ? `● offline (${r.ageSeconds}s ago)` : "● waiting for sensor"}
         </span>
+      </div>
+
+      <div
+        className={`mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[8px] border-2 p-4 ${
+          r?.valveClosed ? "border-[#dc474f] bg-[#dc474f] text-white" : "border-[#54a399] bg-[#e7f2ef] text-[#101018]"
+        }`}
+      >
+        <div>
+          <p className={`text-xs font-black uppercase tracking-[0.2em] ${r?.valveClosed ? "text-white" : "text-[#33786f]"}`}>
+            Gas shut-off valve
+          </p>
+          <p className="mt-1 text-2xl font-black">
+            {r?.valveClosed ? "CLOSED: gas supply cut automatically" : "Open: gas supply normal"}
+          </p>
+        </div>
+        {r?.valveClosed && (
+          <button
+            type="button"
+            disabled={valveBusy}
+            onClick={reopenValve}
+            className="rounded-[8px] border-2 border-[#101018] bg-white px-4 py-2 text-xs font-black uppercase tracking-[0.12em] text-[#101018] disabled:opacity-50"
+          >
+            {valveBusy ? "Sent, waiting for ESP32…" : "Reopen valve (area is safe)"}
+          </button>
+        )}
       </div>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-3 lg:grid-cols-6">

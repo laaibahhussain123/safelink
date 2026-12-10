@@ -11,8 +11,12 @@ export type RoadRoute = {
   approximate: boolean;
 };
 
-const OSRM_BASE =
-  process.env.OSRM_BASE_URL?.replace(/\/$/, "") || "https://router.project-osrm.org";
+/** Tried in order: your own OSRM_BASE_URL, the OSRM demo server, then the FOSSGIS car router. */
+const OSRM_SERVERS = [
+  process.env.OSRM_BASE_URL?.replace(/\/$/, ""),
+  "https://router.project-osrm.org",
+  "https://routing.openstreetmap.de/routed-car",
+].filter((url, i, all): url is string => Boolean(url) && all.indexOf(url) === i);
 const SUCCESS_TTL_MS = 30 * 60 * 1000;
 const FAILURE_TTL_MS = 60 * 1000;
 const cache = new Map<string, { expires: number; route: RoadRoute }>();
@@ -47,17 +51,24 @@ async function withSlot<T>(task: () => Promise<T>): Promise<T> {
 }
 
 async function requestOsrm(from: LatLng, to: LatLng): Promise<RoadRoute> {
-  return withSlot(() => requestOsrmOnce(from, to, 0));
+  return withSlot(async () => {
+    for (const server of OSRM_SERVERS) {
+      const route = await requestOsrmOnce(server, from, to, 0);
+      if (route) return route;
+    }
+    console.warn("Road routing unavailable on every server, using straight line.");
+    return straightLine(from, to);
+  });
 }
 
-async function requestOsrmOnce(from: LatLng, to: LatLng, attempt: number): Promise<RoadRoute> {
-  const url = `${OSRM_BASE}/route/v1/driving/${from.longitude},${from.latitude};${to.longitude},${to.latitude}?overview=full&geometries=geojson&alternatives=false`;
+async function requestOsrmOnce(server: string, from: LatLng, to: LatLng, attempt: number): Promise<RoadRoute | null> {
+  const url = `${server}/route/v1/driving/${from.longitude},${from.latitude};${to.longitude},${to.latitude}?overview=full&geometries=geojson&alternatives=false`;
 
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(6000), cache: "no-store" });
-    if (response.status === 429 && attempt < 2) {
+    const response = await fetch(url, { signal: AbortSignal.timeout(12000), cache: "no-store" });
+    if ((response.status === 429 || response.status >= 500) && attempt < 2) {
       await new Promise((resolve) => setTimeout(resolve, 900 * (attempt + 1)));
-      return requestOsrmOnce(from, to, attempt + 1);
+      return requestOsrmOnce(server, from, to, attempt + 1);
     }
     if (!response.ok) throw new Error(`OSRM HTTP ${response.status}`);
 
@@ -83,8 +94,8 @@ async function requestOsrmOnce(from: LatLng, to: LatLng, attempt: number): Promi
       approximate: false,
     };
   } catch (error) {
-    console.warn("Road routing unavailable, using straight line:", error instanceof Error ? error.message : error);
-    return straightLine(from, to);
+    console.warn(`Routing via ${server} failed:`, error instanceof Error ? error.message : error);
+    return null;
   }
 }
 

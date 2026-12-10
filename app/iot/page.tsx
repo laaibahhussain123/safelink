@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
+import HomeSensorsPanel from "@/app/components/HomeSensorsPanel";
 
 /**
  * By default the page follows whichever ESP32 reported most recently (any node).
@@ -358,6 +359,8 @@ export default function IotDashboard() {
             </div>
           </div>
         </section>
+
+        <HomeSensorsPanel nodeId={reading?.nodeId || activeNodeId || undefined} />
       </section>
     </main>
   );

@@ -9,6 +9,7 @@ import {
   Polyline,
   Rectangle,
   Pane,
+  Polygon,
   useMap,
 } from "react-leaflet";
 import L, { type LatLngExpression, type LatLngTuple } from "leaflet";
@@ -18,6 +19,7 @@ import { cellToBounds } from "../lib/geo";
 import type { EmergencyFacility, EmergencyResponse } from "../lib/emergencyTypes";
 import type { AffectedHousehold, SimulationState } from "../lib/simulationState";
 import ResponseVehicles, { type VehicleRoute } from "./ResponseVehicles";
+import type { SpreadForecast } from "./SpreadForecastPanel";
 
 type Household = {
   node_id: string;
@@ -50,6 +52,8 @@ type MapViewProps = {
   contextFacilities?: ContextFacility[];
   /** Latest GPS reading from the page (shown even if live tracking is unavailable). */
   gpsFix?: UserLocation | null;
+  /** Physics spread forecast (Hamada fire rings, Gaussian gas plume) drawn as dashed outlines. */
+  forecast?: SpreadForecast[];
 };
 
 type ContextFacility = {
@@ -189,6 +193,7 @@ export default function MapView({
   contextNodes,
   contextFacilities,
   gpsFix,
+  forecast,
 }: MapViewProps) {
   const [liveLocation, setUserLocation] = useState<UserLocation | null>(null);
   // Prefer the most accurate of: live tracking vs. the page's explicit GPS reading.
@@ -397,6 +402,46 @@ export default function MapView({
         />
       ))}
 
+      {(forecast ?? [])
+        .filter((f) => isVisible(f.incidentId))
+        .flatMap((f) =>
+          f.type === "fire"
+            ? f.rings.map((ring, i) => (
+                <Polygon
+                  key={`${f.incidentId}-ring-${ring.minutes}`}
+                  positions={ring.polygon}
+                  pathOptions={{ color: "#f97316", weight: 2, dashArray: "6 6", fillColor: "#f97316", fillOpacity: 0.06 + 0.04 * (2 - i) }}
+                >
+                  <Popup>
+                    <strong>Fire forecast: {ring.minutes} min</strong>
+                    <br />
+                    Hamada urban spread model, live wind {f.wind.speed} m/s
+                  </Popup>
+                </Polygon>
+              ))
+            : f.zones
+                .filter((z) => z.polygon.length > 2)
+                .map((z) => (
+                  <Polygon
+                    key={`${f.incidentId}-gas-${z.ppm}`}
+                    positions={z.polygon}
+                    pathOptions={{
+                      color: z.ppm >= 2000 ? "#dc474f" : "#7c3aed",
+                      weight: 2,
+                      dashArray: "4 4",
+                      fillColor: z.ppm >= 2000 ? "#dc474f" : "#7c3aed",
+                      fillOpacity: 0.18,
+                    }}
+                  >
+                    <Popup>
+                      <strong>{z.ppm >= 2000 ? "Explosion-risk zone (10% LEL)" : "Gas zone: no flames / switches (1% LEL)"}</strong>
+                      <br />
+                      Gaussian plume, reaches ~{z.reachM} m downwind
+                    </Popup>
+                  </Polygon>
+                ))
+        )}
+
       <Pane name="safelink-route-pane" style={{ zIndex: 450 }}>
         {routes.map(({ response, facility }) => (
           <Polyline
@@ -466,7 +511,10 @@ export default function MapView({
         let color = "#54a399";
         let label = "No active incident";
 
-        if (house.incident_type === "intrusion") {
+        if (house.incident_type === "water") {
+          color = "#2563eb";
+          label = house.confirmed ? "Water leak origin" : "Water leak alert";
+        } else if (house.incident_type === "intrusion") {
           color = house.confirmed ? "#7136c7" : "#f0d35f";
           label = house.confirmed ? "Intrusion origin" : "Intrusion alert";
         } else if (house.risk_level !== undefined) {

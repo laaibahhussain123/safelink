@@ -108,6 +108,30 @@ export default function Home() {
                 </Link>
               </>
             )}
+            {user && user.user_metadata?.resident_role === "resident" && (
+              <Link
+                href="/resident/dashboard"
+                className="rounded-[8px] border-2 border-[#101018] bg-[#f0d35f] px-5 py-3 text-sm font-black uppercase tracking-[0.12em] shadow-[4px_4px_0_#101018] transition hover:-translate-y-0.5"
+              >
+                Go to my dashboard
+              </Link>
+            )}
+            {user && user.user_metadata?.resident_role !== "resident" && (
+              <>
+                <Link
+                  href="/operations"
+                  className="rounded-[8px] border-2 border-[#101018] bg-[#f0d35f] px-5 py-3 text-sm font-black uppercase tracking-[0.12em] shadow-[4px_4px_0_#101018] transition hover:-translate-y-0.5"
+                >
+                  Go to dashboard
+                </Link>
+                <Link
+                  href="/iot"
+                  className="rounded-[8px] border-2 border-[#101018] bg-[#e9f4f1] px-5 py-3 text-sm font-black uppercase tracking-[0.12em] shadow-[4px_4px_0_#101018] transition hover:-translate-y-0.5"
+                >
+                  IoT kit
+                </Link>
+              </>
+            )}
             {user && (
               <button
                 type="button"

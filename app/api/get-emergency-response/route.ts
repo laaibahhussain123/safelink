@@ -120,10 +120,12 @@ export async function GET(req: Request) {
 
     const needsFire = incident.incident_type === "fire" || incident.incident_type === "gas";
     const needsPolice = incident.incident_type === "intrusion";
+    // Water leak / flooding: Fire & Emergency Services handle flood rescue and pumping.
+    const needsFloodTeam = incident.incident_type === "water";
 
     const [hospital, fireStation, policeStation, ambulance] = await Promise.all([
       bestFacility("hospital", origin, needsFire, incident.incident_id),
-      needsFire
+      needsFire || needsFloodTeam
         ? bestFacility("fire_station", origin, true, incident.incident_id)
         : Promise.resolve(undefined),
       needsPolice
@@ -135,7 +137,10 @@ export async function GET(req: Request) {
     ]);
 
     const notifications = [
-      fireStation && `Notify ${fireStation.name} (${distanceLabel(fireStation)}).`,
+      fireStation &&
+        (needsFloodTeam
+          ? `Notify ${fireStation.name} for water leak / flooding (${distanceLabel(fireStation)}).`
+          : `Notify ${fireStation.name} (${distanceLabel(fireStation)}).`),
       needsFire && hospital && `Route to ${hospital.name} (${distanceLabel(hospital)}).`,
       policeStation && `Notify ${policeStation.name} (${distanceLabel(policeStation)}).`,
       ambulance && `Dispatch ${ambulance.name} (${distanceLabel(ambulance)}).`,

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 import HomeSensorsPanel from "@/app/components/HomeSensorsPanel";
+import KitOfflineBanner from "@/app/components/KitOfflineBanner";
 
 /**
  * By default the page follows whichever ESP32 reported most recently (any node).
@@ -179,6 +180,7 @@ export default function IotDashboard() {
       <div className="h-14 bg-[repeating-linear-gradient(135deg,#101018_0,#101018_10px,#f7f3ea_10px,#f7f3ea_22px)]" />
 
       <section className="mx-auto flex w-full max-w-[1180px] flex-col gap-8 px-5 py-10 sm:px-8 lg:px-10">
+        <KitOfflineBanner />
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
             href="/operations"

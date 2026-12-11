@@ -7,6 +7,8 @@ import dynamic from "next/dynamic";
 import { motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import { createClient } from "@supabase/supabase-js";
+import KitOfflineBanner from "@/app/components/KitOfflineBanner";
+import SpreadForecastPanel, { useSpreadForecast } from "@/app/components/SpreadForecastPanel";
 
 const MapView = dynamic(() => import("../components/MapView"), {
   ssr: false,
@@ -107,6 +109,7 @@ export default function Home() {
   } = useSimulationState(isOperator, 2500);
 
   const latestIncidentId = liveState?.incidents?.[0]?.incident_id ?? "";
+  const forecast = useSpreadForecast((liveState?.incidents ?? []).map((i) => i.incident_id).join(","));
   const { data: emergency, refresh: refreshEmergency } = useEmergencyResponse("simulator", {
     signature: latestIncidentId,
     enabled: isOperator,
@@ -375,6 +378,7 @@ export default function Home() {
         transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
         className="mx-auto flex w-full max-w-[1180px] flex-col gap-10 px-5 py-10 sm:px-8 lg:px-10"
       >
+        <KitOfflineBanner />
         <header className="grid gap-8 lg:grid-cols-[1fr_320px] lg:items-end">
           <div>
             <p className="mb-5 text-xs font-black uppercase tracking-[0.32em] text-[#817765]">
@@ -689,6 +693,7 @@ export default function Home() {
                 selectedHousehold={selectedHousehold}
                 hiddenIncidentIds={hiddenIncidentIds}
                 responseView="simulator"
+                forecast={forecast}
                 onNodeSelect={(nodeId) => {
                   selectNode(nodeId).catch((error) => {
                     console.error("Node selection failed:", error);
@@ -699,6 +704,8 @@ export default function Home() {
             </div>
           </section>
         </section>
+
+        <SpreadForecastPanel forecasts={forecast.filter((f) => !hiddenIncidentIds.includes(f.incidentId))} />
 
         <section className="rounded-[8px] border-2 border-[#101018] bg-white p-5 shadow-[8px_8px_0_#101018]">
           <div className="flex flex-wrap items-end justify-between gap-4">

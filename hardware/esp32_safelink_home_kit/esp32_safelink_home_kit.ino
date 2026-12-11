@@ -41,6 +41,9 @@ const int GAS_LIMIT = 700;      // 3.3 V MQ-2: clean air ~350
 const int WATER_LIMIT = 1000;   // analog water reading that counts as a leak
 const unsigned long VIB_HOLD_MS = 3000;  // a tap is short; keep "vibration" true for 3 s
 const bool BUZZER_ACTIVE_LOW = false;    // true if your buzzer beeps when the pin is LOW
+// Flame sensors also see sunlight / bright lamps. If "flame" stays on non-stop for this long it is
+// treated as light, not fire, and ignored until the sensor reads clear again for 2 s.
+const unsigned long FLAME_STUCK_MS = 8000;
 
 DHT dht(DHT_PIN, DHT22);
 Servo valve;
@@ -50,6 +53,8 @@ const unsigned long GAS_CONFIRM_MS = 1500;   // must stay high this long before 
 const unsigned long MQ2_WARMUP_MS = 90000;   // MQ-2 reads high while heating up: no valve / buzzer / alert before this
 unsigned long valveCloseMs = 0;     // last measured "gas detected -> valve fully closed"
 unsigned long flameSince = 0, vibSince = 0;   // when each danger started (0 = not active)
+unsigned long flameRawSince = 0, flameClearSince = 0;
+bool flameBlinded = false;  // sensor is seeing ambient light, flame ignored
 
 // Move the servo, then switch it off so it doesn't sit there buzzing, heating and draining USB power.
 void moveServo(int angle) {
@@ -130,7 +135,23 @@ void setup() {
 void loop() {
   int gas = analogRead(MQ2);
   int water = analogRead(WATER);
-  bool flame = digitalRead(FLAME) == LOW;
+  bool flameRaw = digitalRead(FLAME) == LOW;
+  if (flameRaw) {
+    flameClearSince = 0;
+    if (!flameRawSince) flameRawSince = millis();
+    if (!flameBlinded && millis() - flameRawSince >= FLAME_STUCK_MS) {
+      flameBlinded = true;
+      Serial.println("Flame sensor ON non-stop: treating it as sunlight/lamp light and ignoring it (cover or turn the sensor away)");
+    }
+  } else {
+    flameRawSince = 0;
+    if (!flameClearSince) flameClearSince = millis();
+    if (flameBlinded && millis() - flameClearSince >= 2000) {
+      flameBlinded = false;
+      Serial.println("Flame sensor clear again: flame detection back on");
+    }
+  }
+  bool flame = flameRaw && !flameBlinded;
   if (digitalRead(VIB) == HIGH) vibUntil = millis() + VIB_HOLD_MS;
   bool vib = millis() < vibUntil;
   bool motion = digitalRead(PIR) == HIGH;
@@ -200,8 +221,8 @@ void loop() {
       if (gas <= GAS_LIMIT) setValve(false);
       else Serial.println("Reopen refused: gas still above limit");
     }
-    Serial.printf("sensors %d  T %.1f H %.0f | gas %d flame %d vib %d motion %d water %d | buzzer %s\n",
-                  code, t, h, gas, flame, vib, motion, water, buzz ? "ON" : "off");
+    Serial.printf("sensors %d  T %.1f H %.0f | gas %d flame %d%s vib %d motion %d water %d | buzzer %s\n",
+                  code, t, h, gas, flame, flameBlinded ? "(light, ignored)" : "", vib, motion, water, buzz ? "ON" : "off");
   }
   delay(50);
 }

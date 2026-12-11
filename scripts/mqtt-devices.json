@@ -1,0 +1,14 @@
+{
+  "zigbee2mqtt/kitchen_smoke": {
+    "nodeId": "PASTE_THE_HOME_NODE_ID",
+    "source": "Zigbee smoke detector (kitchen)"
+  },
+  "zigbee2mqtt/bathroom_leak": {
+    "nodeId": "PASTE_THE_HOME_NODE_ID",
+    "source": "Zigbee water leak sensor"
+  },
+  "zigbee2mqtt/front_door": {
+    "nodeId": "PASTE_THE_HOME_NODE_ID",
+    "source": "Zigbee door sensor"
+  }
+}

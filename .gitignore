@@ -60,4 +60,10 @@ Thumbs.db
 data/iot-home-sensors.json
 data/snapshots/
 data/osm/
+data/camera-consent.json
 data/iot-response-times.json
+public/models/face-api/
+hub/models/
+hub/household.json
+data/hub.json
+!scripts/home_hub.py

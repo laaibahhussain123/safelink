@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient, type User } from "@supabase/supabase-js";
 import { useEmergencyResponse, useSimulationState } from "../../lib/useLiveData";
+import ResidentHomeCamera from "../../components/ResidentHomeCamera";
 import {
   APPROXIMATE_ACCURACY_M,
   formatAccuracy,
@@ -139,6 +140,12 @@ export default function ResidentDashboardPage() {
       ),
     [activeIncidents]
   );
+  const getToken = useCallback(async () => {
+    if (!supabase) return null;
+    const { data } = await supabase.auth.getSession();
+    return data.session?.access_token ?? null;
+  }, [supabase]);
+
   const profileNodeLabel = profile?.node_id
     ? `Node ${profile.node_number ?? "?"} - ${profile.node_id.slice(0, 8)}`
     : needsSetup
@@ -601,6 +608,8 @@ export default function ResidentDashboardPage() {
                 />
               </div>
             </section>
+
+            {profile?.node_id && <ResidentHomeCamera nodeId={profile.node_id} getToken={getToken} />}
 
             <section className="rounded-[8px] border-2 border-[#101018] bg-white shadow-[8px_8px_0_#101018]">
             <div className="border-b-2 border-[#101018] px-5 py-4">

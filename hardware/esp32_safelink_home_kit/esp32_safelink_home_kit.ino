@@ -9,6 +9,13 @@
     the rest   -> POST /api/iot/sensors  every 2 s (this is also the heartbeat: 30 s of silence = "kit offline")
 
   Before uploading, set WIFI_NAME, WIFI_PASSWORD, LAPTOP_IP and NODE_ID below.
+
+  Privacy (SHARE_MODE) — the home chooses what leaves the house:
+    0 STANDALONE  nothing is sent, no Wi-Fi. Buzzer + automatic gas shut-off still work.
+                  (To reopen the valve after a leak: fix the leak, then press the ESP32's EN/RST button.)
+    1 ALERTS ONLY only alarm states are sent: when danger starts, plus a small "still alive" ping
+                  every 15 s. No temperature, humidity, motion, water level or gas readings.
+    2 FULL        everything, as before: live readings every 2 s, gas every 5 s, alert photos.
   Libraries: "DHT sensor library" by Adafruit, "ESP32Servo" by Kevin Harrington.  Serial Monitor: 115200.
 
   Gas shut-off: when gas stays above GAS_LIMIT for 1.5 s (after the 90 s MQ-2 warm-up) the servo turns the
@@ -32,6 +39,7 @@
 const char* WIFI_NAME     = "YOUR_HOTSPOT";
 const char* WIFI_PASSWORD = "YOUR_PASSWORD";
 const char* LAPTOP_IP     = "192.168.43.10";            // laptop IPv4 (ipconfig)
+const int SHARE_MODE = 2;           // 0 standalone, 1 alerts only, 2 full  (see top of file)
 const char* NODE_ID       = "PASTE_YOUR_NODE_ID_HERE";  // from the IoT page "Watch node" box
 
 const int DHT_PIN = 4, FLAME = 27, VIB = 26, BUZZ = 25, WATER = 33, PIR = 14, MQ2 = 34, SERVO_PIN = 18;
@@ -128,8 +136,12 @@ void setup() {
   moveServo(VALVE_CLOSED_ANGLE);
   setValve(false);
   base = String("http://") + LAPTOP_IP + ":3000";
-  connectWifi();
-  Serial.println("Sending to " + base);
+  if (SHARE_MODE == 0) {
+    Serial.println("STANDALONE mode: nothing leaves this home. Buzzer and gas shut-off are active.");
+  } else {
+    connectWifi();
+    Serial.println("Sending to " + base + (SHARE_MODE == 1 ? "  (ALERTS ONLY: no readings shared)" : ""));
+  }
 }
 
 void loop() {
@@ -197,12 +209,38 @@ void loop() {
   }
 
   // Gas first goes high: report it right away instead of waiting for the 5 s timer.
-  if (gasJustHigh || millis() - lastSmoke >= 5000) sendSmoke(gas, warmedUp);
+  if (SHARE_MODE == 2 && (gasJustHigh || millis() - lastSmoke >= 5000)) sendSmoke(gas, warmedUp);
+  // Alerts only: the gas level is sent only while there IS a leak (that is the alert itself).
+  if (SHARE_MODE == 1 && gasHigh && (gasJustHigh || millis() - lastSmoke >= 5000)) sendSmoke(gas, warmedUp);
 
   bool urgent = (flame && !prevFlame) || (vib && !prevVib) || (leak && !prevLeak) || valveJustClosed;
   prevFlame = flame; prevVib = vib; prevLeak = leak;
 
-  if (urgent || millis() - lastHome >= 2000) {
+  if (SHARE_MODE == 0) {  // standalone: everything above already ran locally; send nothing
+    delay(50);
+    return;
+  }
+  if (SHARE_MODE == 1 && (urgent || millis() - lastHome >= 15000)) {
+    lastHome = millis();
+    String json = String("{\"nodeId\":\"") + NODE_ID + "\",\"share\":\"alerts\"" +
+      ",\"flame\":" + (flame ? "true" : "false") +
+      ",\"vibration\":" + (vib ? "true" : "false") +
+      ",\"water\":" + (leak ? "true" : "false") +
+      ",\"valveClosed\":" + (valveClosed ? "true" : "false") +
+      ",\"flameAgeMs\":" + ageOf(flameSince) +
+      ",\"vibAgeMs\":" + ageOf(vibSince) +
+      ",\"waterAgeMs\":" + ageOf(waterSince) +
+      ",\"gasAgeMs\":" + ageOf(gasHighSince) +
+      ",\"valveCloseMs\":" + valveCloseMs + "}";
+    int code = post("/api/iot/sensors", json);
+    if (valveClosed && lastReply.indexOf("\"resetValve\":true") >= 0) {
+      if (gas <= GAS_LIMIT) setValve(false);
+      else Serial.println("Reopen refused: gas still above limit");
+    }
+    Serial.printf("alerts-only ping %d | flame %d vib %d water %d valve %s\n",
+                  code, flame, vib, leak, valveClosed ? "CLOSED" : "open");
+  }
+  if (SHARE_MODE == 2 && (urgent || millis() - lastHome >= 2000)) {
     lastHome = millis();
     float t = dht.readTemperature(), h = dht.readHumidity();
     String json = String("{\"nodeId\":\"") + NODE_ID + "\"" +

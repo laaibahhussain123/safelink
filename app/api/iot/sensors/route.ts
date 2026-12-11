@@ -4,6 +4,7 @@ import path from "node:path";
 import { getServerSupabase } from "@/app/lib/supabaseServer";
 import { coordinateToCell } from "@/app/lib/geo";
 import { localLines } from "@/app/lib/smsText";
+import { cameraSnapshotPath } from "@/app/lib/cameraConsent";
 import { detectedAtFromAge, getTiming, recordValveClose, startTiming, updateTiming } from "@/app/lib/iotTiming";
 
 /**
@@ -37,6 +38,11 @@ type HomeReading = {
   snapshotAt?: string | null;
   /** ms the kit has seen gas above its limit (0 = not), used to spot a new gas event. */
   gasAgeMs?: number;
+  /**
+   * What the home agreed to share (kit SHARE_MODE): "full" = live readings + alert photos,
+   * "alerts" = alarm states only (no temperature, humidity, motion, water level, no photos).
+   */
+  share?: "full" | "alerts";
 };
 
 const ALERTS = {
@@ -88,7 +94,7 @@ async function grabSnapshot(name: string) {
   const base = process.env.CAMERA_URL?.trim().replace(/\/$/, "");
   if (!base) return false;
   try {
-    const res = await fetch(`${base}/capture`, { signal: AbortSignal.timeout(4000), cache: "no-store" });
+    const res = await fetch(`${base}${cameraSnapshotPath()}`, { signal: AbortSignal.timeout(4000), cache: "no-store" });
     if (!res.ok) return false;
     const jpg = Buffer.from(await res.arrayBuffer());
     await mkdir(snapshotDir, { recursive: true });
@@ -120,6 +126,7 @@ async function sendSms(body: string) {
 }
 
 async function raiseAlert(nodeId: string, kind: AlertKind, reading: HomeReading, detectedAt: string) {
+  const alertsOnly = reading.share === "alerts";
   const cfg = ALERTS[kind];
   const supabase = getServerSupabase();
 
@@ -178,7 +185,8 @@ async function raiseAlert(nodeId: string, kind: AlertKind, reading: HomeReading,
   await supabase.from("alerts").insert({ incident_id: incident.incident_id, node_id: nodeId, confirmed: true });
   await startTiming({ nodeId, kind, detectedAt, incidentAt: new Date().toISOString() });
 
-  const snapped = await grabSnapshot(incident.incident_id);
+  // Alerts-only homes never get a camera photo taken.
+  const snapped = alertsOnly ? false : await grabSnapshot(incident.incident_id);
   const key = `${nodeId}:${kind}`;
   if (Date.now() - (lastSmsAt.get(key) ?? 0) >= SMS_COOLDOWN_MS) {
     lastSmsAt.set(key, Date.now());
@@ -203,15 +211,18 @@ export async function POST(req: Request) {
 
     await loadSaved();
     const prev = latest.get(nodeId);
+    // Alerts-only kits send alarm states only; anything else they send is dropped, never stored.
+    const alertsOnly = body.share === "alerts";
     const reading: HomeReading = {
       nodeId,
-      temperature: num(body.temperature),
-      humidity: num(body.humidity),
+      share: alertsOnly ? "alerts" : "full",
+      temperature: alertsOnly ? null : num(body.temperature),
+      humidity: alertsOnly ? null : num(body.humidity),
       flame: bool(body.flame),
       vibration: bool(body.vibration),
-      motion: bool(body.motion),
+      motion: alertsOnly ? false : bool(body.motion),
       water: bool(body.water),
-      waterValue: num(body.waterValue),
+      waterValue: alertsOnly ? null : num(body.waterValue),
       valveClosed: bool(body.valveClosed),
       updatedAt: new Date().toISOString(),
       lastAlert: prev?.lastAlert ?? null,
@@ -247,7 +258,7 @@ export async function POST(req: Request) {
       gasStarted;
     reading.gasAgeMs = Number(body.gasAgeMs) || 0;
     const lastSnap = reading.snapshotAt ? new Date(reading.snapshotAt).getTime() : 0;
-    if (started && !created.length && Date.now() - lastSnap > 5000) {
+    if (started && !alertsOnly && !created.length && Date.now() - lastSnap > 5000) {
       const at = new Date().toISOString();
       if (await grabSnapshot(`${nodeId.slice(0, 8)}-${at.replace(/[^0-9]/g, "")}`)) reading.snapshotAt = at;
     }

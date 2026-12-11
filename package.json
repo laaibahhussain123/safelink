@@ -8,12 +8,20 @@
     "start": "next start",
     "lint": "eslint",
     "check:db": "node scripts/check-db.mjs",
-    "import:hyd": "node scripts/import-hyd-buildings.mjs"
+    "import:hyd": "node scripts/import-hyd-buildings.mjs",
+    "mqtt-bridge": "node scripts/mqtt-bridge.mjs",
+    "postinstall": "node scripts/copy-face-models.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.97.0",
+    "@tensorflow-models/coco-ssd": "^2.2.3",
+    "@tensorflow/tfjs": "^4.22.0",
+    "@tensorflow/tfjs-backend-wasm": "^4.22.0",
+    "@vladmandic/face-api": "^1.7.15",
+    "aedes": "^2.1.0",
     "framer-motion": "^12.34.3",
     "leaflet": "^1.9.4",
+    "mqtt": "^5.17.0",
     "next": "^16.5.1",
     "react": "19.2.3",
     "react-dom": "19.2.3",

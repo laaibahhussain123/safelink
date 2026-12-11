@@ -16,6 +16,7 @@ type HomeReading = {
   lastAlert?: { kind: string; incidentId: string; at: string } | null;
   snapshotAt?: string | null;
   sensorOnline?: boolean;
+  share?: "full" | "alerts";
   ageSeconds?: number;
   status?: string;
   timing?: {
@@ -59,6 +60,8 @@ function ResponseTimes({ t }: { t: NonNullable<HomeReading["timing"]> }) {
 }
 
 const CAMERA_URL = process.env.NEXT_PUBLIC_CAMERA_URL?.trim().replace(/\/$/, "") ?? "";
+// Live video address. ESP32-CAM: <camera>:81/stream (default). Phone "IP Webcam" app: http://<phone-ip>:8080/video
+const CAMERA_STREAM_URL = process.env.NEXT_PUBLIC_CAMERA_STREAM_URL?.trim() || `${CAMERA_URL}:81/stream`;
 
 function Tile({ label, value, danger }: { label: string; value: string; danger?: boolean }) {
   return (
@@ -81,13 +84,38 @@ export default function HomeSensorsPanel({ nodeId }: { nodeId?: string }) {
   const [camMode, setCamMode] = useState<"stream" | "snap">("stream");
   const [camLoaded, setCamLoaded] = useState(false);
   const [snapTick, setSnapTick] = useState(0);
-  // Privacy: the live view stays closed unless there is an alert at this home or someone opens it on purpose.
-  const [liveOpened, setLiveOpened] = useState(false);
+  // Privacy: the live view is shown here ONLY while the resident has pressed "Share live view".
+  const [consent, setConsent] = useState<{
+    shareUntil: string | null;
+    lastSuspicious: { at: string; incidentId: string | null; summary: string } | null;
+  } | null>(null);
   const [polledAt, setPolledAt] = useState(0);
 
-  const alertRecent = r?.lastAlert ? polledAt - new Date(r.lastAlert.at).getTime() < 10 * 60 * 1000 : false;
-  const alertNow = Boolean(r?.flame || r?.vibration || r?.water || r?.valveClosed || alertRecent);
-  const showLive = alertNow || liveOpened;
+  const alertsOnly = r?.share === "alerts";
+  // The newest photo wins: a sensor alert photo, or one the resident's AI flagged.
+  const aiFlag =
+    consent?.lastSuspicious &&
+    (!r?.snapshotAt || new Date(consent.lastSuspicious.at).getTime() > new Date(r.snapshotAt).getTime())
+      ? consent.lastSuspicious
+      : null;
+  const showLive = Boolean(consent?.shareUntil && new Date(consent.shareUntil).getTime() > polledAt);
+  const camNode = r?.nodeId ?? nodeId;
+
+  useEffect(() => {
+    if (!camNode) return;
+    let alive = true;
+    const load = async () => {
+      const res = await fetch(`/api/iot/camera?consent=${encodeURIComponent(camNode)}`, { cache: "no-store" }).catch(() => null);
+      if (res?.ok && alive) setConsent(await res.json());
+      if (alive) setPolledAt(Date.now());
+    };
+    load();
+    const t = window.setInterval(load, 5000);
+    return () => {
+      alive = false;
+      window.clearInterval(t);
+    };
+  }, [camNode]);
 
   useEffect(() => {
     if (!CAMERA_URL || !showLive || camMode !== "stream" || camLoaded) return;
@@ -172,52 +200,47 @@ export default function HomeSensorsPanel({ nodeId }: { nodeId?: string }) {
 
       {r?.timing && <ResponseTimes t={r.timing} />}
 
+      {alertsOnly && (
+        <div className="mt-4 rounded-[8px] border-2 border-[#101018] bg-[#e9f4f1] p-4">
+          <p className="text-xs font-black uppercase tracking-[0.2em] text-[#33786f]">Alerts-only home</p>
+          <p className="mt-1 text-sm font-bold text-[#2b2a27]">
+            Live readings are not shared.
+          </p>
+        </div>
+      )}
+
       <div className="mt-4 grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <Tile label="Temperature" value={temp} danger={(r?.temperature ?? 0) >= 50} />
-        <Tile label="Humidity" value={hum} />
+        <Tile label="Temperature" value={alertsOnly ? "Not shared" : temp} danger={(r?.temperature ?? 0) >= 50} />
+        <Tile label="Humidity" value={alertsOnly ? "Not shared" : hum} />
         <Tile label="Flame" value={yn(r?.flame)} danger={r?.flame} />
         <Tile label="Vibration" value={yn(r?.vibration)} danger={r?.vibration} />
-        <Tile label="Motion" value={yn(r?.motion)} />
+        <Tile label="Motion" value={alertsOnly ? "Not shared" : yn(r?.motion)} />
         <Tile label="Water" value={yn(r?.water, "Leak")} danger={r?.water} />
       </div>
 
+      {!alertsOnly && (
       <div className="mt-5 grid gap-4 lg:grid-cols-2">
         <div>
           <div className="mb-2 flex items-center justify-between gap-2">
             <p className="text-xs font-black uppercase tracking-[0.2em] text-[#817765]">
-              Live camera{showLive && alertNow ? " · opened by alert" : ""}
+              Live camera
+              {showLive && consent?.shareUntil
+                ? ` · shared by resident until ${new Date(consent.shareUntil).toLocaleTimeString()}`
+                : ""}
             </p>
-            {liveOpened && !alertNow && (
-              <button type="button" onClick={() => setLiveOpened(false)} className="text-xs font-black underline">
-                Close live view
-              </button>
-            )}
           </div>
           {CAMERA_URL && !showLive ? (
             <div className="grid aspect-[4/3] place-items-center rounded-[8px] border-2 border-[#101018] bg-[#1b1b24] p-6 text-center text-white">
               <div>
-                <p className="text-lg font-black">Privacy mode</p>
-                <p className="mt-2 text-sm font-bold text-white/75">
-                  The live view opens by itself only when this home raises an alert.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLiveOpened(true);
-                    setCamLoaded(false);
-                    setCamMode("stream");
-                  }}
-                  className="mt-4 rounded-[8px] border-2 border-white px-4 py-2 text-xs font-black uppercase tracking-[0.14em]"
-                >
-                  Open live view (with consent)
-                </button>
+                <p className="text-lg font-black">Private</p>
+                <p className="mt-2 text-sm font-bold text-white/75">Live view not shared.</p>
               </div>
             </div>
           ) : CAMERA_URL && !camError ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={camMode === "stream" ? `${CAMERA_URL}:81/stream` : `/api/iot/camera?live=1&t=${snapTick}`}
-              alt="ESP32-CAM live video"
+              src={camMode === "stream" ? CAMERA_STREAM_URL : `/api/iot/camera?live=1&t=${snapTick}`}
+              alt="Live camera"
               onLoad={() => setCamLoaded(true)}
               onError={() => (camMode === "stream" ? setCamMode("snap") : setCamError(true))}
               className="aspect-[4/3] w-full rounded-[8px] border-2 border-[#101018] bg-[#101018] object-cover"
@@ -226,7 +249,7 @@ export default function HomeSensorsPanel({ nodeId }: { nodeId?: string }) {
             <div className="grid aspect-[4/3] place-items-center rounded-[8px] border-2 border-dashed border-[#cfc5b2] p-4 text-center text-sm font-bold text-[#766f64]">
               {CAMERA_URL
                 ? "Camera not reachable. Same hotspot? Camera powered?"
-                : "Set NEXT_PUBLIC_CAMERA_URL in .env.local to show live video."}
+                : "Camera not set up."}
               {camError && (
                 <button
                   type="button"
@@ -246,9 +269,26 @@ export default function HomeSensorsPanel({ nodeId }: { nodeId?: string }) {
 
         <div>
           <p className="mb-2 text-xs font-black uppercase tracking-[0.2em] text-[#817765]">
-            Last alert photo {r?.snapshotAt ? `· ${new Date(r.snapshotAt).toLocaleString()}` : ""}
+            Last alert photo{" "}
+            {aiFlag
+              ? `· ${new Date(aiFlag.at).toLocaleString()}`
+              : r?.snapshotAt
+                ? `· ${new Date(r.snapshotAt).toLocaleString()}`
+                : ""}
           </p>
-          {r?.snapshotAt ? (
+          {aiFlag ? (
+            <div>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={`/api/iot/camera?incident=${encodeURIComponent(aiFlag.incidentId ?? "latest")}&t=${encodeURIComponent(aiFlag.at)}`}
+                alt="Photo flagged by the resident's AI"
+                className="aspect-[4/3] w-full rounded-[8px] border-2 border-[#dc474f] object-cover"
+              />
+              <p className="mt-2 text-sm font-black text-[#dc474f]">
+                Flagged: {aiFlag.summary} · {new Date(aiFlag.at).toLocaleTimeString()}
+              </p>
+            </div>
+          ) : r?.snapshotAt ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={`/api/iot/camera?t=${encodeURIComponent(r.snapshotAt)}`}
@@ -267,6 +307,7 @@ export default function HomeSensorsPanel({ nodeId }: { nodeId?: string }) {
           )}
         </div>
       </div>
+      )}
     </section>
   );
 }

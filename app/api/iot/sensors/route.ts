@@ -34,6 +34,8 @@ type HomeReading = {
   updatedAt: string;
   lastAlert?: { kind: string; incidentId: string; at: string } | null;
   snapshotAt?: string | null;
+  /** ms the kit has seen gas above its limit (0 = not), used to spot a new gas event. */
+  gasAgeMs?: number;
 };
 
 const ALERTS = {
@@ -229,6 +231,21 @@ export async function POST(req: Request) {
           created.push(kind);
         }
       }
+    }
+
+    // Fresh "last alert photo" every time a danger starts again, even while its incident is
+    // already open (a new incident takes its own photo above). Gas included. Max one per 5 s.
+    const gasStarted = Number(body.gasAgeMs) > 0 && !(Number(prev?.gasAgeMs) > 0);
+    const started =
+      (reading.flame && !prev?.flame) ||
+      (reading.vibration && !prev?.vibration) ||
+      (reading.water && !prev?.water) ||
+      gasStarted;
+    reading.gasAgeMs = Number(body.gasAgeMs) || 0;
+    const lastSnap = reading.snapshotAt ? new Date(reading.snapshotAt).getTime() : 0;
+    if (started && !created.length && Date.now() - lastSnap > 5000) {
+      const at = new Date().toISOString();
+      if (await grabSnapshot(`${nodeId.slice(0, 8)}-${at.replace(/[^0-9]/g, "")}`)) reading.snapshotAt = at;
     }
 
     latest.set(nodeId, reading);

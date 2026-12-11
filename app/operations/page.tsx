@@ -7,6 +7,7 @@ import dynamic from "next/dynamic";
 import { motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import { createClient } from "@supabase/supabase-js";
+import KitOfflineBanner from "@/app/components/KitOfflineBanner";
 
 const MapView = dynamic(() => import("../components/MapView"), {
   ssr: false,
@@ -375,6 +376,7 @@ export default function Home() {
         transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
         className="mx-auto flex w-full max-w-[1180px] flex-col gap-10 px-5 py-10 sm:px-8 lg:px-10"
       >
+        <KitOfflineBanner />
         <header className="grid gap-8 lg:grid-cols-[1fr_320px] lg:items-end">
           <div>
             <p className="mb-5 text-xs font-black uppercase tracking-[0.32em] text-[#817765]">

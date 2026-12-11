@@ -3,13 +3,15 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getServerSupabase } from "@/app/lib/supabaseServer";
 import { coordinateToCell } from "@/app/lib/geo";
+import { detectedAtFromAge, getTiming, recordValveClose, startTiming, updateTiming } from "@/app/lib/iotTiming";
 
 /**
  * Home sensor kit (one ESP32): DHT22, flame, SW-420 vibration, PIR motion, water.
  * Gas/smoke still goes to /api/iot/smoke (unchanged).
  *
  * POST body (all fields optional except nodeId):
- *   { nodeId, temperature, humidity, flame, vibration, motion, water, waterValue }
+ *   { nodeId, temperature, humidity, flame, vibration, motion, water, waterValue, valveClosed,
+ *     flameAgeMs, vibAgeMs, gasAgeMs, valveCloseMs }   (ages = ms since the kit first saw it)
  *
  * Alerts (one active incident per node per kind, until resolved on the control desk):
  *   flame      -> incident_type "fire",      title "IOT Flame Alert"
@@ -100,7 +102,7 @@ async function sendSms(body: string) {
   const token = process.env.TWILIO_AUTH_TOKEN;
   const from = process.env.TWILIO_FROM_NUMBER;
   const to = process.env.TWILIO_ALERT_TO_NUMBER;
-  if (!sid || !token || !from || !to) return false;
+  if (!sid || !token || !from || !to) return "SMS not set up (.env.local)";
   const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
     method: "POST",
     headers: {
@@ -110,10 +112,10 @@ async function sendSms(body: string) {
     body: new URLSearchParams({ To: to, From: from, Body: body }).toString(),
   });
   if (!res.ok) console.error("IoT SMS failed:", res.status, await res.text().catch(() => ""));
-  return res.ok;
+  return res.ok ? true : `Twilio error ${res.status}`;
 }
 
-async function raiseAlert(nodeId: string, kind: AlertKind, reading: HomeReading) {
+async function raiseAlert(nodeId: string, kind: AlertKind, reading: HomeReading, detectedAt: string) {
   const cfg = ALERTS[kind];
   const supabase = getServerSupabase();
 
@@ -168,13 +170,17 @@ async function raiseAlert(nodeId: string, kind: AlertKind, reading: HomeReading)
     });
   }
   await supabase.from("alerts").insert({ incident_id: incident.incident_id, node_id: nodeId, confirmed: true });
+  await startTiming({ nodeId, kind, detectedAt, incidentAt: new Date().toISOString() });
 
   const snapped = await grabSnapshot(incident.incident_id);
   const key = `${nodeId}:${kind}`;
   if (Date.now() - (lastSmsAt.get(key) ?? 0) >= SMS_COOLDOWN_MS) {
     lastSmsAt.set(key, Date.now());
     const label = household.node_number ? `Node ${household.node_number}` : `Node ${nodeId.slice(0, 8)}`;
-    await sendSms(`SafeLink ${cfg.title.replace("IOT ", "").toUpperCase()} at ${label}. Check the area immediately.`);
+    const sms = await sendSms(`SafeLink ${cfg.title.replace("IOT ", "").toUpperCase()} at ${label}. Check the area immediately.`);
+    await updateTiming(nodeId, sms === true ? { smsAt: new Date().toISOString() } : { smsNote: sms });
+  } else {
+    await updateTiming(nodeId, { smsNote: "SMS skipped: one per 10 min per node" });
   }
 
   return { kind, incidentId: incident.incident_id as string, at: new Date().toISOString(), snapped };
@@ -203,11 +209,17 @@ export async function POST(req: Request) {
       snapshotAt: prev?.snapshotAt ?? null,
     };
 
+    // Gas valve just closed on the kit: log how long it took (measured on the ESP32).
+    if (reading.valveClosed && !prev?.valveClosed) {
+      await recordValveClose(nodeId, num(body.valveCloseMs), body.gasAgeMs);
+    }
+
+    const ages: Record<AlertKind, unknown> = { flame: body.flameAgeMs, vibration: body.vibAgeMs };
     const created: string[] = [];
     if (await sensorAlertsEnabled()) {
       for (const kind of Object.keys(ALERTS) as AlertKind[]) {
         if (!reading[kind]) continue;
-        const result = await raiseAlert(nodeId, kind, reading);
+        const result = await raiseAlert(nodeId, kind, reading, detectedAtFromAge(ages[kind]));
         if (result) {
           reading.lastAlert = { kind: result.kind, incidentId: result.incidentId, at: result.at };
           if (result.snapped) reading.snapshotAt = result.at;
@@ -227,15 +239,42 @@ export async function POST(req: Request) {
 }
 
 /** GET /api/iot/sensors[?nodeId=] -> latest home-sensor reading (most recent node by default). */
+/** A kit that sends nothing for this long is flagged offline (it normally reports every 2 s). */
+const OFFLINE_AFTER_S = 30;
+/** Kits silent for longer than this are treated as switched off for the day, not as an emergency. */
+const FORGET_AFTER_S = 6 * 60 * 60;
+
+async function nodeNumbers(ids: string[]) {
+  if (!ids.length) return new Map<string, number | null>();
+  const { data } = await getServerSupabase().from("households").select("node_id,node_number").in("node_id", ids);
+  return new Map((data ?? []).map((h: { node_id: string; node_number: number | null }) => [h.node_id, h.node_number]));
+}
+
 export async function GET(req: Request) {
   await loadSaved();
-  const nodeId = new URL(req.url).searchParams.get("nodeId")?.trim();
+  const params = new URL(req.url).searchParams;
+
+  // GET /api/iot/sensors?kits=1 -> heartbeat of every kit, for the control-room "kit offline" banner.
+  if (params.get("kits")) {
+    const now = Date.now();
+    const kits = [...latest.values()]
+      .map((r) => ({ nodeId: r.nodeId, ageSeconds: Math.round((now - new Date(r.updatedAt).getTime()) / 1000), lastSeen: r.updatedAt }))
+      .filter((k) => k.ageSeconds <= FORGET_AFTER_S);
+    const numbers = await nodeNumbers(kits.map((k) => k.nodeId)).catch(() => new Map());
+    return NextResponse.json({
+      offlineAfterSeconds: OFFLINE_AFTER_S,
+      kits: kits.map((k) => ({ ...k, nodeNumber: numbers.get(k.nodeId) ?? null, online: k.ageSeconds <= OFFLINE_AFTER_S })),
+    });
+  }
+
+  const nodeId = params.get("nodeId")?.trim();
   const reading = nodeId
     ? latest.get(nodeId)
     : [...latest.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
   if (!reading) return NextResponse.json({ status: "waiting-for-esp32-reading" });
   const ageSeconds = Math.round((Date.now() - new Date(reading.updatedAt).getTime()) / 1000);
-  return NextResponse.json({ ...reading, ageSeconds, sensorOnline: ageSeconds <= 15 });
+  const timing = await getTiming(reading.nodeId);
+  return NextResponse.json({ ...reading, ageSeconds, sensorOnline: ageSeconds <= OFFLINE_AFTER_S, timing });
 }
 
 /** PUT /api/iot/sensors  { nodeId, action: "reset-valve" } -> ESP32 reopens the gas valve on its next report. */

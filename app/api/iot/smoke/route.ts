@@ -3,6 +3,7 @@ import { getServerSupabase } from "@/app/lib/supabaseServer";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { coordinateToCell } from "@/app/lib/geo";
+import { detectedAtFromAge, startTiming, updateTiming } from "@/app/lib/iotTiming";
 
 const SMOKE_ALERT_LEVEL = 420;
 
@@ -188,7 +189,9 @@ export async function POST(req: Request) {
       String(body.nodeId ?? body.originNodeId ?? "").trim(),
       Number(body.smokeValue ?? body.value),
       Number(body.threshold ?? SMOKE_ALERT_LEVEL),
-      body.simulated === true
+      body.simulated === true,
+      body.gasAgeMs,
+      body.warmingUp === true
     );
   } catch (error) {
     console.error("IOT SMOKE ERROR:", error);
@@ -228,7 +231,9 @@ async function ingestReading(
   nodeId: string,
   smokeValue: number,
   threshold: number,
-  simulated = false
+  simulated = false,
+  gasAgeMs?: unknown,
+  warmingUp = false
 ) {
   // A simulated alert must never replace the live sensor reading shown on the dashboard.
   const remember = simulated
@@ -270,8 +275,10 @@ async function ingestReading(
       return NextResponse.json({ error: "Node not found" }, { status: 404 });
     }
 
+    const receivedAt = Date.now();
     const alertsOn = simulated || (await sensorAlertsEnabled());
-    const alert = alertsOn && smokeValue >= threshold;
+    // The MQ-2 reads high for the first ~90 s while its heater warms up: never alert on that.
+    const alert = alertsOn && !warmingUp && smokeValue >= threshold;
 
     if (!alertsOn) {
       return NextResponse.json(await remember({
@@ -290,7 +297,7 @@ async function ingestReading(
         nodeId,
         smokeValue,
         threshold,
-        status: "normal",
+        status: warmingUp ? "sensor-warming-up" : "normal",
         updatedAt: new Date().toISOString(),
       }));
     }
@@ -352,12 +359,27 @@ async function ingestReading(
       node_id: nodeId,
       confirmed: true,
     });
+    if (!simulated) {
+      await startTiming({
+        nodeId,
+        kind: "gas",
+        detectedAt: detectedAtFromAge(gasAgeMs, receivedAt),
+        incidentAt: new Date().toISOString(),
+      });
+    }
 
     // SMS at most once every 10 minutes per sensor node, even if alerts repeat.
     let textsSent = 0;
     if (Date.now() - (lastSmsAt.get(nodeId) ?? 0) >= SMS_COOLDOWN_MS) {
       lastSmsAt.set(nodeId, Date.now());
       textsSent = await sendIotSmokeTexts(household as Household, smokeValue, threshold);
+      if (!simulated) {
+        await updateTiming(nodeId, textsSent > 0
+          ? { smsAt: new Date().toISOString() }
+          : { smsNote: "SMS not sent (check Twilio in .env.local)" });
+      }
+    } else if (!simulated) {
+      await updateTiming(nodeId, { smsNote: "SMS skipped: one per 10 min per node" });
     }
 
     return NextResponse.json(await remember({

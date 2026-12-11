@@ -18,7 +18,45 @@ type HomeReading = {
   sensorOnline?: boolean;
   ageSeconds?: number;
   status?: string;
+  timing?: {
+    kind: "gas" | "flame" | "vibration";
+    detectedAt: string;
+    detectToMapMs: number | null;
+    detectToSmsMs: number | null;
+    smsNote?: string | null;
+    valveCloseMs?: number | null;
+  } | null;
 };
+
+const KIND_LABEL = { gas: "Gas leak", flame: "Fire (flame)", vibration: "Break-in (vibration)" } as const;
+const secs = (ms?: number | null) => (ms == null ? null : `${(ms / 1000).toFixed(1)} s`);
+
+/** "How fast did SafeLink react?" Measured on every real alert: kit clock + server clock, no third party. */
+function ResponseTimes({ t }: { t: NonNullable<HomeReading["timing"]> }) {
+  const rows = [
+    { label: "Detected → on control map", value: secs(t.detectToMapMs) ?? "--" },
+    { label: "Detected → SMS sent", value: secs(t.detectToSmsMs) ?? (t.smsNote || "--") },
+    ...(t.kind === "gas" ? [{ label: "Gas detected → valve closed", value: secs(t.valveCloseMs) ?? "waiting for kit" }] : []),
+  ];
+  return (
+    <div className="mt-4 rounded-[8px] border-2 border-[#101018] bg-[#fff8df] p-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="text-xs font-black uppercase tracking-[0.2em] text-[#6f5b15]">Response time · last alert</p>
+        <p className="text-xs font-bold text-[#766f64]">
+          {KIND_LABEL[t.kind]} · detected {new Date(t.detectedAt).toLocaleTimeString()}
+        </p>
+      </div>
+      <div className={`mt-3 grid gap-3 ${rows.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+        {rows.map((row) => (
+          <div key={row.label} className="min-w-0 rounded-[8px] border-2 border-[#e2cf8f] bg-white p-3">
+            <p className="text-[11px] font-black uppercase tracking-[0.14em] text-[#817765]">{row.label}</p>
+            <p className="mt-1 break-words text-[clamp(1.1rem,2vw,1.75rem)] font-black leading-tight">{row.value}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 const CAMERA_URL = process.env.NEXT_PUBLIC_CAMERA_URL?.trim().replace(/\/$/, "") ?? "";
 
@@ -121,6 +159,8 @@ export default function HomeSensorsPanel({ nodeId }: { nodeId?: string }) {
           </button>
         )}
       </div>
+
+      {r?.timing && <ResponseTimes t={r.timing} />}
 
       <div className="mt-4 grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <Tile label="Temperature" value={temp} danger={(r?.temperature ?? 0) >= 50} />

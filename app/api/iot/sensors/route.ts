@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getServerSupabase } from "@/app/lib/supabaseServer";
 import { coordinateToCell } from "@/app/lib/geo";
+import { localLines } from "@/app/lib/smsText";
 import { detectedAtFromAge, getTiming, recordValveClose, startTiming, updateTiming } from "@/app/lib/iotTiming";
 
 /**
@@ -182,7 +183,10 @@ async function raiseAlert(nodeId: string, kind: AlertKind, reading: HomeReading,
   if (Date.now() - (lastSmsAt.get(key) ?? 0) >= SMS_COOLDOWN_MS) {
     lastSmsAt.set(key, Date.now());
     const label = household.node_number ? `Node ${household.node_number}` : `Node ${nodeId.slice(0, 8)}`;
-    const sms = await sendSms(`SafeLink ${cfg.title.replace("IOT ", "").toUpperCase()} at ${label}. Check the area immediately.`);
+    const sms = await sendSms(
+      `SafeLink ${cfg.title.replace("IOT ", "").toUpperCase()} at ${label}. Check the area immediately.` +
+        localLines(cfg.type, label)
+    );
     await updateTiming(nodeId, sms === true ? { smsAt: new Date().toISOString() } : { smsNote: sms });
   } else {
     await updateTiming(nodeId, { smsNote: "SMS skipped: one per 10 min per node" });

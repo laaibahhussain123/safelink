@@ -81,18 +81,25 @@ export default function HomeSensorsPanel({ nodeId }: { nodeId?: string }) {
   const [camMode, setCamMode] = useState<"stream" | "snap">("stream");
   const [camLoaded, setCamLoaded] = useState(false);
   const [snapTick, setSnapTick] = useState(0);
+  // Privacy: the live view stays closed unless there is an alert at this home or someone opens it on purpose.
+  const [liveOpened, setLiveOpened] = useState(false);
+  const [polledAt, setPolledAt] = useState(0);
+
+  const alertRecent = r?.lastAlert ? polledAt - new Date(r.lastAlert.at).getTime() < 10 * 60 * 1000 : false;
+  const alertNow = Boolean(r?.flame || r?.vibration || r?.water || r?.valveClosed || alertRecent);
+  const showLive = alertNow || liveOpened;
 
   useEffect(() => {
-    if (!CAMERA_URL || camMode !== "stream" || camLoaded) return;
+    if (!CAMERA_URL || !showLive || camMode !== "stream" || camLoaded) return;
     const t = window.setTimeout(() => setCamMode("snap"), 6000);
     return () => window.clearTimeout(t);
-  }, [camMode, camLoaded]);
+  }, [camMode, camLoaded, showLive]);
 
   useEffect(() => {
-    if (camMode !== "snap") return;
+    if (camMode !== "snap" || !showLive) return;
     const t = window.setInterval(() => setSnapTick((n) => n + 1), 1000);
     return () => window.clearInterval(t);
-  }, [camMode]);
+  }, [camMode, showLive]);
 
   useEffect(() => {
     const load = async () => {
@@ -100,7 +107,10 @@ export default function HomeSensorsPanel({ nodeId }: { nodeId?: string }) {
         const res = await fetch(`/api/iot/sensors${nodeId ? `?nodeId=${encodeURIComponent(nodeId)}` : ""}`, {
           cache: "no-store",
         });
-        if (res.ok) setR(await res.json());
+        if (res.ok) {
+          setR(await res.json());
+          setPolledAt(Date.now());
+        }
       } catch {
         // keep last reading
       }
@@ -173,8 +183,37 @@ export default function HomeSensorsPanel({ nodeId }: { nodeId?: string }) {
 
       <div className="mt-5 grid gap-4 lg:grid-cols-2">
         <div>
-          <p className="mb-2 text-xs font-black uppercase tracking-[0.2em] text-[#817765]">Live camera</p>
-          {CAMERA_URL && !camError ? (
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="text-xs font-black uppercase tracking-[0.2em] text-[#817765]">
+              Live camera{showLive && alertNow ? " · opened by alert" : ""}
+            </p>
+            {liveOpened && !alertNow && (
+              <button type="button" onClick={() => setLiveOpened(false)} className="text-xs font-black underline">
+                Close live view
+              </button>
+            )}
+          </div>
+          {CAMERA_URL && !showLive ? (
+            <div className="grid aspect-[4/3] place-items-center rounded-[8px] border-2 border-[#101018] bg-[#1b1b24] p-6 text-center text-white">
+              <div>
+                <p className="text-lg font-black">Privacy mode</p>
+                <p className="mt-2 text-sm font-bold text-white/75">
+                  The live view opens by itself only when this home raises an alert.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLiveOpened(true);
+                    setCamLoaded(false);
+                    setCamMode("stream");
+                  }}
+                  className="mt-4 rounded-[8px] border-2 border-white px-4 py-2 text-xs font-black uppercase tracking-[0.14em]"
+                >
+                  Open live view (with consent)
+                </button>
+              </div>
+            </div>
+          ) : CAMERA_URL && !camError ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={camMode === "stream" ? `${CAMERA_URL}:81/stream` : `/api/iot/camera?live=1&t=${snapTick}`}

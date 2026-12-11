@@ -3,6 +3,7 @@ import { getServerSupabase } from "@/app/lib/supabaseServer";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { coordinateToCell } from "@/app/lib/geo";
+import { localLines } from "@/app/lib/smsText";
 import { detectedAtFromAge, startTiming, updateTiming } from "@/app/lib/iotTiming";
 
 const SMOKE_ALERT_LEVEL = 420;
@@ -171,7 +172,8 @@ async function sendIotSmokeTexts(
   for (const phone of recipients) {
     const sent = await sendSms(
       phone,
-      `SafeLink SMOKE ALERT: sensor at ${nodeLabel} reads ${smokeValue} (alert level ${threshold}). Possible fire - check the area immediately.`
+      `SafeLink SMOKE ALERT: sensor at ${nodeLabel} reads ${smokeValue} (alert level ${threshold}). Possible fire - check the area immediately.` +
+        localLines("gas", nodeLabel)
     );
 
     if (sent) {

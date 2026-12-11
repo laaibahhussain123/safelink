@@ -14,7 +14,7 @@ create table if not exists public.incidents (
   origin_node_id uuid not null references public.households(node_id) on delete cascade,
   title text not null,
   description text,
-  incident_type text not null check (incident_type in ('fire', 'gas', 'intrusion')),
+  incident_type text not null check (incident_type in ('fire', 'gas', 'intrusion', 'water')),
   severity integer not null default 1 check (severity between 1 and 3),
   status text not null default 'active' check (status in ('active', 'resolved')),
   started_at timestamptz not null default now(),

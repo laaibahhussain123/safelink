@@ -19,7 +19,7 @@ type HomeReading = {
   ageSeconds?: number;
   status?: string;
   timing?: {
-    kind: "gas" | "flame" | "vibration";
+    kind: "gas" | "flame" | "vibration" | "water";
     detectedAt: string;
     detectToMapMs: number | null;
     detectToSmsMs: number | null;
@@ -28,7 +28,7 @@ type HomeReading = {
   } | null;
 };
 
-const KIND_LABEL = { gas: "Gas leak", flame: "Fire (flame)", vibration: "Break-in (vibration)" } as const;
+const KIND_LABEL = { gas: "Gas leak", flame: "Fire (flame)", vibration: "Break-in (vibration)", water: "Water leak" } as const;
 const secs = (ms?: number | null) => (ms == null ? null : `${(ms / 1000).toFixed(1)} s`);
 
 /** "How fast did SafeLink react?" Measured on every real alert: kit clock + server clock, no third party. */

@@ -15,7 +15,7 @@ export async function POST(req: Request) {
     for (const incident of incidents || []) {
 
       // 🚨 Intrusion never escalates
-      if (incident.incident_type === "intrusion") continue;
+      if (incident.incident_type !== "fire" && incident.incident_type !== "gas") continue;
 
       const started = new Date(incident.started_at).getTime();
       const now = Date.now();

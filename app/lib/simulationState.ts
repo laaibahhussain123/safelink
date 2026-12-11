@@ -249,11 +249,13 @@ export async function buildSimulationState(): Promise<SimulationState> {
     };
   }
 
+  // fire / gas spread over grid cells; intrusion and water leaks are single-home alerts.
+  const isSpread = (type: string) => type === "fire" || type === "gas";
   const spreadIds = incidents
-    .filter((incident) => incident.incident_type !== "intrusion")
+    .filter((incident) => isSpread(incident.incident_type))
     .map((incident) => incident.incident_id);
   const intrusionIds = incidents
-    .filter((incident) => incident.incident_type === "intrusion")
+    .filter((incident) => !isSpread(incident.incident_type))
     .map((incident) => incident.incident_id);
 
   const [origins, cells, alerts] = await Promise.all([
@@ -280,7 +282,7 @@ export async function buildSimulationState(): Promise<SimulationState> {
   // Fire / gas: nodes that sit inside an active risk cell.
   await Promise.all(
     incidents
-      .filter((incident) => incident.incident_type !== "intrusion" && incident.origin)
+      .filter((incident) => isSpread(incident.incident_type) && incident.origin)
       .map(async (incident) => {
         const incidentCells = cellsByIncident.get(incident.incident_id) ?? [];
         if (incidentCells.length === 0) return;

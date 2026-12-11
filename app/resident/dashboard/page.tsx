@@ -126,7 +126,8 @@ export default function ResidentDashboardPage() {
   );
   const hasActiveIncident = activeIncidents.length > 0;
   const hasFireOrGasIncident = activeIncidents.some(
-    (incident) => incident.incident_type === "fire" || incident.incident_type === "gas"
+    (incident) =>
+      incident.incident_type === "fire" || incident.incident_type === "gas" || incident.incident_type === "water"
   );
   // The closest active incident drives the routes shown on the resident map.
   const focusIncident = useMemo(

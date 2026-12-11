@@ -52,7 +52,7 @@ unsigned long gasHighSince = 0;     // when gas first went above the limit (0 = 
 const unsigned long GAS_CONFIRM_MS = 1500;   // must stay high this long before closing
 const unsigned long MQ2_WARMUP_MS = 90000;   // MQ-2 reads high while heating up: no valve / buzzer / alert before this
 unsigned long valveCloseMs = 0;     // last measured "gas detected -> valve fully closed"
-unsigned long flameSince = 0, vibSince = 0;   // when each danger started (0 = not active)
+unsigned long flameSince = 0, vibSince = 0, waterSince = 0;   // when each danger started (0 = not active)
 unsigned long flameRawSince = 0, flameClearSince = 0;
 bool flameBlinded = false;  // sensor is seeing ambient light, flame ignored
 
@@ -76,7 +76,7 @@ void buzzer(bool on) {
 
 String base;
 unsigned long lastHome = 0, lastSmoke = 0, vibUntil = 0;
-bool prevFlame = false, prevVib = false, prevBuzz = false;
+bool prevFlame = false, prevVib = false, prevLeak = false, prevBuzz = false;
 
 void connectWifi() {
   WiFi.mode(WIFI_STA);
@@ -161,6 +161,8 @@ void loop() {
   if (!flame) flameSince = 0;
   if (vib && !vibSince) vibSince = millis();
   if (!vib) vibSince = 0;
+  if (leak && !waterSince) waterSince = millis();
+  if (!leak) waterSince = 0;
 
   // Gas counts only after the MQ-2 has warmed up (it reads high for ~90 s after power-on).
   bool warmedUp = millis() > MQ2_WARMUP_MS;
@@ -197,8 +199,8 @@ void loop() {
   // Gas first goes high: report it right away instead of waiting for the 5 s timer.
   if (gasJustHigh || millis() - lastSmoke >= 5000) sendSmoke(gas, warmedUp);
 
-  bool urgent = (flame && !prevFlame) || (vib && !prevVib) || valveJustClosed;
-  prevFlame = flame; prevVib = vib;
+  bool urgent = (flame && !prevFlame) || (vib && !prevVib) || (leak && !prevLeak) || valveJustClosed;
+  prevFlame = flame; prevVib = vib; prevLeak = leak;
 
   if (urgent || millis() - lastHome >= 2000) {
     lastHome = millis();
@@ -214,6 +216,7 @@ void loop() {
       ",\"valveClosed\":" + (valveClosed ? "true" : "false") +
       ",\"flameAgeMs\":" + ageOf(flameSince) +
       ",\"vibAgeMs\":" + ageOf(vibSince) +
+      ",\"waterAgeMs\":" + ageOf(waterSince) +
       ",\"gasAgeMs\":" + ageOf(gasHighSince) +
       ",\"valveCloseMs\":" + valveCloseMs + "}";
     int code = post("/api/iot/sensors", json);

@@ -11,13 +11,13 @@ import { detectedAtFromAge, getTiming, recordValveClose, startTiming, updateTimi
  *
  * POST body (all fields optional except nodeId):
  *   { nodeId, temperature, humidity, flame, vibration, motion, water, waterValue, valveClosed,
- *     flameAgeMs, vibAgeMs, gasAgeMs, valveCloseMs }   (ages = ms since the kit first saw it)
+ *     flameAgeMs, vibAgeMs, waterAgeMs, gasAgeMs, valveCloseMs }   (ages = ms since the kit first saw it)
  *
  * Alerts (one active incident per node per kind, until resolved on the control desk):
  *   flame      -> incident_type "fire",      title "IOT Flame Alert"
  *   vibration  -> incident_type "intrusion", title "IOT Break-in Alert" + camera photo
  *   motion     -> shown live only (PIR is too noisy to raise incidents on its own)
- *   water      -> shown live only (schema allows fire / gas / intrusion only)
+ *   water      -> incident_type "water",     title "IOT Water Leak Alert" (needs database/add_water_incidents.sql)
  */
 
 type HomeReading = {
@@ -39,6 +39,7 @@ type HomeReading = {
 const ALERTS = {
   flame: { title: "IOT Flame Alert", type: "fire", severity: 2 },
   vibration: { title: "IOT Break-in Alert", type: "intrusion", severity: 2 },
+  water: { title: "IOT Water Leak Alert", type: "water", severity: 2 },
 } as const;
 type AlertKind = keyof typeof ALERTS;
 
@@ -139,7 +140,9 @@ async function raiseAlert(nodeId: string, kind: AlertKind, reading: HomeReading,
   const description =
     kind === "flame"
       ? `ESP32 flame sensor detected fire.${reading.temperature != null ? ` Room temperature ${reading.temperature.toFixed(1)} °C.` : ""}`
-      : "ESP32 vibration sensor detected a forced-entry impact. Camera photo captured.";
+      : kind === "water"
+        ? `ESP32 water sensor detected a leak / flooding (reading ${reading.waterValue ?? "?"}). Camera photo captured.`
+        : "ESP32 vibration sensor detected a forced-entry impact. Camera photo captured.";
 
   const { data: incident, error } = await supabase
     .from("incidents")
@@ -214,7 +217,7 @@ export async function POST(req: Request) {
       await recordValveClose(nodeId, num(body.valveCloseMs), body.gasAgeMs);
     }
 
-    const ages: Record<AlertKind, unknown> = { flame: body.flameAgeMs, vibration: body.vibAgeMs };
+    const ages: Record<AlertKind, unknown> = { flame: body.flameAgeMs, vibration: body.vibAgeMs, water: body.waterAgeMs };
     const created: string[] = [];
     if (await sensorAlertsEnabled()) {
       for (const kind of Object.keys(ALERTS) as AlertKind[]) {

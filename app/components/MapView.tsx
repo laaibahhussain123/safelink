@@ -511,7 +511,10 @@ export default function MapView({
         let color = "#54a399";
         let label = "No active incident";
 
-        if (house.incident_type === "intrusion") {
+        if (house.incident_type === "water") {
+          color = "#2563eb";
+          label = house.confirmed ? "Water leak origin" : "Water leak alert";
+        } else if (house.incident_type === "intrusion") {
           color = house.confirmed ? "#7136c7" : "#f0d35f";
           label = house.confirmed ? "Intrusion origin" : "Intrusion alert";
         } else if (house.risk_level !== undefined) {

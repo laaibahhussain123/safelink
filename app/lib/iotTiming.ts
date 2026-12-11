@@ -11,7 +11,7 @@ import path from "node:path";
  */
 export type ResponseTiming = {
   nodeId: string;
-  kind: "gas" | "flame" | "vibration";
+  kind: "gas" | "flame" | "vibration" | "water";
   detectedAt: string;
   incidentAt?: string | null;
   smsAt?: string | null;

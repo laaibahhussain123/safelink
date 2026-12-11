@@ -8,6 +8,7 @@ import { motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import { createClient } from "@supabase/supabase-js";
 import KitOfflineBanner from "@/app/components/KitOfflineBanner";
+import SpreadForecastPanel, { useSpreadForecast } from "@/app/components/SpreadForecastPanel";
 
 const MapView = dynamic(() => import("../components/MapView"), {
   ssr: false,
@@ -108,6 +109,7 @@ export default function Home() {
   } = useSimulationState(isOperator, 2500);
 
   const latestIncidentId = liveState?.incidents?.[0]?.incident_id ?? "";
+  const forecast = useSpreadForecast((liveState?.incidents ?? []).map((i) => i.incident_id).join(","));
   const { data: emergency, refresh: refreshEmergency } = useEmergencyResponse("simulator", {
     signature: latestIncidentId,
     enabled: isOperator,
@@ -691,6 +693,7 @@ export default function Home() {
                 selectedHousehold={selectedHousehold}
                 hiddenIncidentIds={hiddenIncidentIds}
                 responseView="simulator"
+                forecast={forecast}
                 onNodeSelect={(nodeId) => {
                   selectNode(nodeId).catch((error) => {
                     console.error("Node selection failed:", error);
@@ -701,6 +704,8 @@ export default function Home() {
             </div>
           </section>
         </section>
+
+        <SpreadForecastPanel forecasts={forecast.filter((f) => !hiddenIncidentIds.includes(f.incidentId))} />
 
         <section className="rounded-[8px] border-2 border-[#101018] bg-white p-5 shadow-[8px_8px_0_#101018]">
           <div className="flex flex-wrap items-end justify-between gap-4">

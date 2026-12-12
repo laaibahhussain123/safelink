@@ -2,9 +2,11 @@
 
 # 🛡️ SafeLink
 
-### Neighbourhood Risk Simulator, Resident Alert Portal & IoT Smoke Detection
+### Neighbourhood safety network: multi-sensor IoT kit, privacy-first camera AI, and a city-wide alert map
 
-A full-stack emergency-awareness platform that maps every household in a neighbourhood as a node, simulates how **fire, gas-leak and intrusion** incidents spread, routes the nearest **fire station, hospital and police** by road, and alerts affected residents by **SMS**. Alerts can come from a control-room operator or from a real **ESP32 smoke sensor**.
+🏆 **1st place, Think Sprint 3.0, December 2026** (Team DNF)
+
+A full-stack emergency platform for Hyderabad. Every building in the city is a node on a live map. A home sensor kit detects **gas leaks, fire, break-ins and water leaks**, shuts the gas off by itself, and raises an alert that reaches the control room in under a second. SafeLink forecasts how the danger spreads using published models, routes the nearest **fire station, hospital and police** by road, and alerts the family by **SMS**. A **home AI hub** recognises family, flags strangers, hidden faces and weapons, and keeps faces and video inside the home.
 
 ![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=next.js)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
@@ -13,6 +15,9 @@ A full-stack emergency-awareness platform that maps every household in a neighbo
 ![Leaflet](https://img.shields.io/badge/Leaflet-Maps-199900?logo=leaflet&logoColor=white)
 ![ESP32](https://img.shields.io/badge/ESP32-IoT-E7352C?logo=espressif&logoColor=white)
 ![Twilio](https://img.shields.io/badge/Twilio-SMS-F22F46?logo=twilio&logoColor=white)
+![Python](https://img.shields.io/badge/Python-Home%20hub-3776AB?logo=python&logoColor=white)
+![OpenCV](https://img.shields.io/badge/OpenCV-YuNet%20%7C%20SFace%20%7C%20YOLOX-5C3EE8?logo=opencv&logoColor=white)
+![MQTT](https://img.shields.io/badge/MQTT-Smart--home%20bridge-660066?logo=mqtt&logoColor=white)
 
 </div>
 
@@ -107,8 +112,37 @@ SafeLink turns a neighbourhood into a live **risk map**:
 - **Threshold crossed:** one incident, a risk cell on the map, and an SMS alert. No duplicate incidents while the alert is active; SMS at most once every 10 minutes per node.
 - **Live/offline indicator**, a **Simulate smoke alert** button, and a **sensor-alerts ON/OFF** switch, so demos stay reliable.
 
+### 🧰 Home sensor kit (ESP32)
+- **Six sensors on one ESP32:** MQ-2 gas/smoke, flame, SW-420 vibration, PIR motion, water leak, DHT22 temperature and humidity. Readings every 2 seconds.
+- **Automatic gas shut-off:** if gas stays above the leak level for 1.5 s, an SG-90 servo turns the cylinder regulator off and a buzzer sounds, with no internet needed. The valve never reopens by itself; an operator reopens it once the reading is normal.
+- **False-alarm filters:** 90 s gas-sensor warm-up is ignored, and a flame signal stuck on for 8 s is treated as sunlight, not fire.
+- **Privacy share modes** (`SHARE_MODE`): **Standalone** (nothing leaves the home), **Alerts only** (only "danger at home X"; the server drops any readings) and **Full** (live readings and photos).
+- **Kit-offline banner** after 30 s of silence (power cut, Wi-Fi loss or tampering), and an on-screen **response-time card** (measured about 0.7 s to the map and about 6 s to SMS).
+
+### 🎥 Camera AI home hub (`scripts/home_hub.py`)
+- **Private by default:** the control room sees "Private". Only the resident can share the live view (30 minutes, can stop any time); the server checks permission on every request.
+- **Runs inside the home**, not in the cloud. A Python hub checks the camera about 4 times a second:
+  - **YuNet** finds faces, **SFace** recognises enrolled family (face codes stored only on the home computer),
+  - **YOLOX** finds people, so a covered face is flagged as "face not visible",
+  - **OWL-ViT** detects weapons from a text description ("a knife"), which catches a knife held in a hand; decoy labels and a confirmation rule cut false alarms.
+- **Away mode:** a stranger, hidden face, weapon or possible struggle sends one photo to the control room as an "AI Suspicious Activity" incident (at most one a minute).
+- **Night mode:** in a dark room the hub turns on the phone's flashlight and night vision and reports movement.
+- **Add family from the dashboard**, and a **smooth live view** with boxes drawn into the video by the hub.
+- **Any camera:** an Android phone (IP Webcam app), the ESP32-CAM, or a CCTV camera with a picture link.
+
+### 🔗 Works with existing equipment
+- **Integration API** (`POST /api/integrations/alert`, secret-key protected): any alarm or system can raise a SafeLink alert.
+- **MQTT bridge** (`npm run mqtt-bridge`): Zigbee2MQTT smoke, gas, leak, door and vibration sensors become SafeLink alerts.
+- **Home Assistant** config in `docs/integrations.md`.
+
+### 🌬️ Spread forecast
+- **Fire:** the Hamada urban fire-spread model (FireBench port) predicts which neighbouring houses the fire reaches, and when.
+- **Gas:** a Gaussian plume model draws the gas zone along the wind.
+- **Live wind** from Open-Meteo, with a safe default (marked "assumed") if the weather service is down.
+
 ### 📱 SMS alerts (Twilio, optional)
 - Sent **only** when an incident is triggered (by an operator or by the IoT sensor), to the emergency contacts of residents near it.
+- Optional **Telugu, Hindi and Urdu** lines (`SMS_LANGUAGES=te,hi,ur`) telling people to get out and call 101 or 112.
 
 ---
 
@@ -212,6 +246,10 @@ flowchart LR
 | Messaging | **Twilio** SMS REST API |
 | IoT | **ESP32** (Arduino core), MQ-series smoke/gas sensor, WebServer + HTTPClient |
 | Data | OpenStreetMap buildings (via Overpass), hospitals/fire/police GeoJSON |
+| Camera AI (home hub) | **Python**, **OpenCV** (YuNet face detection, SFace face recognition, YOLOX people/objects), **OWL-ViT** via PyTorch + Hugging Face Transformers (weapons) |
+| Browser AI fallback | TensorFlow.js COCO-SSD, face-api.js |
+| Smart-home integration | **MQTT** (Aedes broker, MQTT.js), Home Assistant |
+| Weather | **Open-Meteo** live wind (no key) |
 | Tooling | ESLint, TypeScript strict type-checking, a custom DB health check (`npm run check:db`) |
 
 ---
@@ -388,6 +426,10 @@ The sensor needs about **90 s of warm-up**. To test it, use smoke from a blown-o
 
 ## 🗺️ Limitations & roadmap
 
+- [ ] Liveness check for face recognition (blink or depth), and a trained violence-detection model
+- [ ] Receive-only area alerts and an anonymous SOS button
+- [ ] Real GPS tracking of responders (driver link, then Dial 112 vehicle tracking)
+- [ ] Kit-to-kit radio (ESP-NOW / LoRa) so neighbours are warned with no internet
 - [ ] Commit the automated test suite (Vitest for APIs, Playwright for flows) with CI
 - [ ] Real-time updates with Supabase Realtime instead of polling
 - [ ] Self-hosted OSRM for guaranteed routing availability
@@ -395,7 +437,8 @@ The sensor needs about **90 s of warm-up**. To test it, use smoke from a blown-o
 - [ ] Deploy (Vercel + Supabase) with a public demo account
 - Known limits:
   - Area profiles cover 16 Hyderabad zones.
-  - Spread is a grid model, not a physical fire/gas simulation.
+  - The home hub runs on a laptop today; a Raspberry Pi or mini-PC is the plan.
+  - Weapon detection finds weapon-like objects; it is not a trained violence model.
   - The IoT reading cache is in memory and file-based, so it is not suited to serverless hosting.
 
 ---
@@ -406,6 +449,10 @@ The sensor needs about **90 s of warm-up**. To test it, use smoke from a blown-o
 - Routing: [OSRM](https://project-osrm.org/)
 - Hospitals, fire stations and police stations: OpenStreetMap extracts
 - Area risk profiles: compiled Hyderabad fire-incident, response-time and weather statistics
+- Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0)
+- Face models: [YuNet and SFace](https://github.com/opencv/opencv_zoo) from OpenCV Zoo (MIT / Apache-2.0)
+- Object detection: [YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) by Megvii (Apache-2.0)
+- Weapon detection: [OWL-ViT](https://huggingface.co/google/owlvit-base-patch32) by Google (Apache-2.0)
 
 ---
 
